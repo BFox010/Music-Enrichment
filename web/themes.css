@@ -29,7 +29,7 @@
   --track-bg:  #1e1e28;
 
   /* Season identity — one definition, used by the Overview "Seasons of
-     listening" tiles (.season) and the Seasonal page cards (.season-card).
+     listening" tiles (.season) and the Seasonal page's cards (.season-page .card).
      The .season-<key> classes below bind one of these to --season, so every
      surface reads the season colour from the same place. */
   --season-winter: #5b9dff;
@@ -357,7 +357,7 @@ section.block { margin-bottom: 16px; }
 .dowrow .dfill { height: 100%; background: var(--accent); border-radius: var(--bar-radius); background-image: var(--bar-texture); transition: width .5s; }
 .dowrow .dval { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-2); font-variant-numeric: tabular-nums; min-width: 42px; text-align: right; }
 
-/* `.season` (Overview tiles) and `.season-card` (Seasonal page) are different
+/* `.season` (Overview tiles) and `.season-page` (Seasonal tabs) are different
    components; this is the one thing they share. */
 .season-winter { --season: var(--season-winter); }
 .season-spring { --season: var(--season-spring); }
@@ -665,7 +665,7 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
   .dowrow.clickable:hover .dfill { filter: brightness(1.18); }
   .season.clickable:hover { border-color: var(--faint-line); transform: translateY(-2px); }
   /* The banner is always on, so hover brightens it rather than revealing it. */
-  .season-card:hover::after { filter: brightness(1.3); box-shadow: 0 0 14px 0 var(--season, var(--accent)); }
+  .season-page .card:hover::after { filter: brightness(1.3); box-shadow: 0 0 14px 0 var(--season, var(--accent)); }
 }
 
 /* drill-down panel */
@@ -748,44 +748,37 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
 .afx-values dt { color: var(--muted-s); }
 .afx-values dd { margin: 0; color: var(--text-2); font-variant-numeric: tabular-nums; }
 
-/* seasonal favorites */
-.seasonal-grid { gap: 16px; }
-.season-card { position: relative; overflow: hidden; }
+/* seasonal tabs (#144): each card carries the season's colour banner */
+.season-page .card { position: relative; overflow: hidden; }
 /* The banner sits on ::after, not ::before: ::before is the app-wide cursor
    spotlight (`.card::before`, further down). Sharing one pseudo-element made
    the cascade resolve per-property — the banner won `background`, the
    spotlight's `opacity: 0` stayed — so the spotlight never drew and the
    banner only appeared once `.lit` flipped the opacity on hover. */
-.season-card::after {
+.season-page .card::after {
   content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px;
   z-index: 1; pointer-events: none;
   background: linear-gradient(90deg, var(--season, var(--accent)), transparent);
   transition: box-shadow .22s ease, filter .22s ease;
 }
-.season-glyph { font-size: 15px; opacity: .8; margin-left: 4px; }
 .season-sub { font-family: var(--font-mono); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted-s); font-weight: 600; margin: 16px 0 8px; }
 .season-sub:first-of-type { margin-top: 4px; }
 .season-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .season-chips .tagchip { cursor: default; padding: 4px 9px; font-size: 12px; }
-/* Equal rows keep the four cards one height whatever each season holds. */
-.seasonal-grid { grid-auto-rows: 1fr; }
-/* Five and a half rows: the cut-off row and the fade both read as "scroll". */
-.mini-tl { margin-top: 2px; max-height: 278px; overflow-y: auto; overscroll-behavior: contain;
-           scrollbar-width: thin; scrollbar-color: var(--line) transparent; border-radius: var(--radius-sm); }
-.mini-tl::-webkit-scrollbar { width: 6px; }
-.mini-tl::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
-.mini-tl:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+.season-hero { font-size: 15px; line-height: 1.55; color: var(--text-2); text-align: center; max-width: 640px; margin: 0 auto 18px; }
+.season-hero b { color: var(--season, var(--accent)); font-weight: 700; }
+.season-page .seg button[aria-pressed="true"] { background: var(--season, var(--accent)); color: #0b0b10; }
+.season-chart { width: 100%; height: 240px; }
+.season-chart.short { height: 200px; }
+.season-defining { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.season-defining .season-sub { margin-top: 0; }
+.season-foot { font-size: 11.5px; color: var(--faint); text-align: center; margin: 4px 0 0; }
+.trk.clickable { cursor: pointer; border-radius: var(--radius-sm); }
+.trk.clickable:hover { background: var(--panel-2); }
+@media (max-width: 720px) { .season-defining { grid-template-columns: 1fr; } }
 /* Same ring for the keyboard-reachable chart targets and the selects (#119). */
 [role="button"]:focus-visible, table.tracks thead th[tabindex]:focus-visible,
 .fb-sort select:focus-visible, .fb-yr:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
-.mini-tl.more-below { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 44px), transparent);
-                      mask-image: linear-gradient(to bottom, #000 calc(100% - 44px), transparent); }
-.mini-tl.more-above { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px);
-                      mask-image: linear-gradient(to bottom, transparent, #000 28px); }
-.mini-tl.more-above.more-below { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 44px), transparent);
-                                 mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 44px), transparent); }
-.mini-tl .trk { padding: 6px 4px; }
-.mini-tl .trk-plays .mini { width: 44px; }
 
 /* artist picker */
 /* Trajectory series colours, one per picker slot; the chart reads them as

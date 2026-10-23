@@ -812,9 +812,9 @@ function App() {
         <div style={{ display: page === "seasonal" ? "" : "none" }}>
           <div className="page-intro">
             <h2 className="page-title">Seasonal favorites</h2>
-            <p className="page-lede">What you reach for in each season — top genres, moods, and most-played tracks, from your scrobble history.</p>
+            <p className="page-lede">How each season sounds and when you listen in it, across every year of your history.</p>
           </div>
-          <SeasonalFavorites drill={drill} />
+          {SeasonalPage && <SeasonalPage active={page === "seasonal"} refreshVersion={refreshVersion} onOpen={setDetail} />}
         </div>
 
         {/* ── PAGE: Forgotten Favorites ───────────────────────────── */}

@@ -1358,3 +1358,213 @@ Object.assign(window, {
   AudioFeaturesChart, SaturationChart, TagConstellation, AlbumsPage,
   ForgottenFavoritesPage,
 });
+
+/* ── Seasonal: one tab per season, each a full page of that season's habits (#144) ── */
+const SEASON_TABS = [["winter", "Winter"], ["spring", "Spring"], ["summer", "Summer"], ["fall", "Fall"]];
+const __seasonalCache = { ver: -1, data: {} };
+
+function _seasonFromHash() {
+  const sub = (location.hash || "").split("/")[1];
+  return SEASON_TABS.some(([k]) => k === sub) ? sub : null;
+}
+function _pctDiff(a, b) {
+  if (!b) return null;
+  const d = Math.round((a / b - 1) * 100);
+  return d === 0 ? "same as the rest of the year" : `${d > 0 ? "+" : ""}${d}% vs your average`;
+}
+
+function SeasonHabitCharts({ data, color, active }) {
+  const hRef = useRef(null), dRef = useRef(null);
+  const hChart = useEChart(hRef), dChart = useEChart(dRef);
+  useEffect(() => {
+    if (!active || !data) return;
+    const c = themeVars();
+    const tip = { trigger: "axis", backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text } };
+    const axis = { axisLine: { lineStyle: { color: c.line } }, axisTick: { show: false }, axisLabel: { color: c.muted, fontSize: 10 } };
+    const legend = { top: 0, right: 0, textStyle: { color: c.text2, fontSize: 11 }, itemWidth: 14, itemHeight: 8 };
+    const round = (v) => Math.round(v * 10) / 10;
+    if (hChart.current) {
+      hChart.current.resize();
+      hChart.current.setOption({
+        backgroundColor: "transparent", tooltip: tip, legend,
+        grid: { top: 30, bottom: 24, left: 36, right: 8 },
+        xAxis: { type: "category", data: Array.from({ length: 24 }, (_, h) => `${h}:00`), ...axis,
+          axisLabel: { ...axis.axisLabel, interval: 5 } },
+        yAxis: { type: "value", ...axis, splitLine: { lineStyle: { color: c.line, type: "dashed" } } },
+        series: [
+          { name: "This season", type: "line", data: data.hours, smooth: 0.3, symbol: "none", lineStyle: { color, width: 2.4 }, itemStyle: { color }, areaStyle: { color, opacity: 0.14 } },
+          { name: "Year-round", type: "line", data: data.baseline_hours.map(round), smooth: 0.3, symbol: "none", lineStyle: { color: c.muted, width: 1.4, type: "dashed" }, itemStyle: { color: c.muted } },
+        ],
+      }, true);
+    }
+    if (dChart.current) {
+      dChart.current.resize();
+      dChart.current.setOption({
+        backgroundColor: "transparent", tooltip: tip, legend,
+        grid: { top: 30, bottom: 24, left: 36, right: 8 },
+        xAxis: { type: "category", data: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], ...axis },
+        yAxis: { type: "value", ...axis, splitLine: { lineStyle: { color: c.line, type: "dashed" } } },
+        series: [
+          { name: "This season", type: "bar", data: data.dow, barWidth: "55%", itemStyle: { color, borderRadius: [3, 3, 0, 0] } },
+          { name: "Year-round", type: "line", data: data.baseline_dow.map(round), symbol: "circle", symbolSize: 5, lineStyle: { color: c.muted, width: 1.4, type: "dashed" }, itemStyle: { color: c.muted } },
+        ],
+      }, true);
+    }
+  }, [active, data, color, hChart.current, dChart.current]);
+  return (
+    <div className="grid g-2">
+      <div className="card">
+        <div className="card-head norule"><h3 className="card-title">Time of day</h3></div>
+        <div ref={hRef} className="season-chart" role="img" aria-label="Plays by hour, this season against year-round" />
+      </div>
+      <div className="card">
+        <div className="card-head norule"><h3 className="card-title">Day of week</h3></div>
+        <div ref={dRef} className="season-chart" role="img" aria-label="Plays by weekday, this season against year-round" />
+      </div>
+    </div>
+  );
+}
+
+function SeasonYears({ years, color, active }) {
+  const ref = useRef(null);
+  const chart = useEChart(ref);
+  useEffect(() => {
+    if (!active || !chart.current || !years || !years.length) return;
+    const c = themeVars();
+    chart.current.resize();
+    chart.current.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text },
+        formatter: (p) => { const y = years[p[0].dataIndex]; return `${escapeHtml(y.label)}: ${y.plays} plays${y.top_artist ? `<br>Top artist: ${escapeHtml(y.top_artist)}` : ""}`; } },
+      grid: { top: 12, bottom: 24, left: 40, right: 8 },
+      xAxis: { type: "category", data: years.map((y) => y.label), axisLine: { lineStyle: { color: c.line } }, axisTick: { show: false }, axisLabel: { color: c.muted, fontSize: 10 } },
+      yAxis: { type: "value", axisLabel: { color: c.muted, fontSize: 10 }, splitLine: { lineStyle: { color: c.line, type: "dashed" } } },
+      series: [{ type: "bar", data: years.map((y) => y.plays), barMaxWidth: 34, itemStyle: { color, borderRadius: [3, 3, 0, 0] } }],
+    }, true);
+  }, [active, years, color, chart.current]);
+  return <div ref={ref} className="season-chart short" role="img" aria-label="Plays in this season, year by year" />;
+}
+
+// A lift near 1 is the season's usual share, not something that defines it.
+const SEASON_MIN_LIFT = 1.1;
+
+function SeasonalPage({ active, refreshVersion = 0, onOpen }) {
+  const [season, setSeason] = useState(() => _seasonFromHash() || SEASON_BY_MONTH[(ANCHOR.date instanceof Date ? ANCHOR.date : new Date()).getUTCMonth() + 1]);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    if (!active) return;
+    if (__seasonalCache.ver !== refreshVersion) { __seasonalCache.ver = refreshVersion; __seasonalCache.data = {}; }
+    const cached = __seasonalCache.data[season];
+    if (cached) { setData(cached); setError(null); return; }
+    setData(null); setError(null);
+    let stale = false;
+    fetch(`/api/seasonal?season=${season}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(r.statusText)))
+      .then((d) => { __seasonalCache.data[season] = d; if (!stale) setData(d); })
+      .catch((e) => { if (!stale) setError(String(e)); });
+    return () => { stale = true; };
+  }, [active, season, refreshVersion]);
+
+  const pick = (s) => { setSeason(s); history.replaceState(null, "", "#seasonal/" + s); };
+  const name = (SEASON_TABS.find(([k]) => k === season) || SEASON_TABS[0])[1];
+  const color = (typeof getComputedStyle === "function" && getComputedStyle(document.documentElement).getPropertyValue(`--season-${season}`).trim()) || themeVars().accent;
+  const open = (t) => onOpen && t.id && onOpen({ kind: "track", id: t.id, title: t.track, artist: t.artist });
+
+  let body;
+  if (error) body = <div className="empty"><div className="big">Couldn't load {name.toLowerCase()}</div><div>{error}</div></div>;
+  else if (!data) body = <ChartLoading height={360} />;
+  else if (!data.total) body = <div className="empty"><div className="big">No {name.toLowerCase()} plays yet</div><div>Nothing in your history falls in this season.</div></div>;
+  else {
+    const vs = _pctDiff(data.plays_per_day, data.baseline_plays_per_day);
+    const tmax = data.top_tracks.length ? data.top_tracks[0].plays : 1;
+    body = (
+      <>
+        <p className="season-hero">
+          {name} holds <b>{Math.round(data.share * 100)}%</b> of your listening: <b>{data.plays_per_day.toFixed(1)}</b> plays a day when you listen{vs ? <>, {vs}</> : null}.
+        </p>
+        <div className="kpis">
+          <Kpi label="Plays" val={data.total.toLocaleString()} sub={`${data.years.length} season${data.years.length === 1 ? "" : "s"} of history`} />
+          <Kpi label="Active days" val={data.active_days.toLocaleString()} sub="days with a play" />
+          <Kpi label="Artists" val={data.artists.toLocaleString()} sub="played this season" />
+          <Kpi label="Discoveries" val={data.discoveries.toLocaleString()} sub="tracks first heard now" />
+        </div>
+        <section className="block">
+          <div className="card">
+            <div className="card-head norule"><h3 className="card-title">{name}, year by year</h3><span className="card-meta">plays</span></div>
+            <SeasonYears years={data.years} color={color} active={active} />
+          </div>
+        </section>
+        <section className="block"><SeasonHabitCharts data={data} color={color} active={active} /></section>
+        <section className="block">
+          <div className="card">
+            <div className="card-head norule"><h3 className="card-title">What makes it {name.toLowerCase()}</h3></div>
+            <p style={cardDesc}>Played more now than the rest of the year: ×2 means twice its usual share. Ten plays or more.</p>
+            <div className="season-defining">
+              {[["genres", "Genres"], ["moods", "Moods"], ["artists", "Artists"]].map(([k, l]) => (
+                <div key={k}>
+                  <div className="season-sub">{l}</div>
+                  <div className="season-chips">
+                    {data.defining[k].some((d) => d.lift >= SEASON_MIN_LIFT)
+                      ? data.defining[k].filter((d) => d.lift >= SEASON_MIN_LIFT).map((d) => (
+                          <span className={"tagchip" + (k === "moods" ? " mood-chip" : "")} key={d.name} style={k === "moods" ? { "--mood": moodColor(d.name) } : undefined}
+                                title={`${d.plays} plays this season`}>{d.name}<span className="tc-n num">×{d.lift.toFixed(1)}</span></span>
+                        ))
+                      : <span className="dr-empty">Nothing stands out</span>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+        <section className="block">
+          <div className="grid g-2">
+            <div className="card">
+              <div className="card-head norule"><h3 className="card-title">Most played</h3><span className="card-meta">top {data.top_tracks.length}</span></div>
+              <div className="tracklist">
+                {data.top_tracks.map((t, i) => (
+                  <div className={"trk" + (onOpen && t.id ? " clickable" : "")} key={t.id || t.artist + t.track}
+                       {...(onOpen && t.id ? pressable(() => open(t), { label: "Open history for " + t.track }) : {})}>
+                    <span className="trk-rank num">{i + 1}</span>
+                    <div style={{ minWidth: 0 }}><div className="trk-name">{t.track}</div><div className="trk-artist">{t.artist}</div></div>
+                    <div className="trk-plays"><div className="mini"><span style={{ width: (t.plays / tmax) * 100 + "%" }}></span></div><span className="pc num">{t.plays}</span></div>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="card">
+              <div className="card-head norule"><h3 className="card-title">{name} staples</h3><span className="card-meta">3+ {name.toLowerCase()}s</span></div>
+              {data.staples.length ? (
+                <div className="tracklist">
+                  {data.staples.map((t) => (
+                    <div className={"trk" + (onOpen && t.id ? " clickable" : "")} key={t.id || t.artist + t.track}
+                         {...(onOpen && t.id ? pressable(() => open(t), { label: "Open history for " + t.track }) : {})}>
+                      <span className="trk-rank num">{t.years.length}×</span>
+                      <div style={{ minWidth: 0 }}><div className="trk-name">{t.track}</div><div className="trk-artist">{t.artist} · {t.years.map((y) => (season === "winter" ? `${y - 1}–${String(y).slice(2)}` : y)).join(", ")}</div></div>
+                      <div className="trk-plays"><span className="pc num">{t.plays}</span></div>
+                    </div>
+                  ))}
+                </div>
+              ) : <div className="dr-empty">Nothing you've come back to in three different {name.toLowerCase()}s yet.</div>}
+            </div>
+          </div>
+        </section>
+        <p className="season-foot">Winter runs December to February and belongs to the year it ends in. Hours and days are in UTC for now (#115).</p>
+      </>
+    );
+  }
+
+  return (
+    <div className={"season-page season-" + season}>
+      <div className="slicer">
+        <div className="seg" role="tablist" aria-label="Season">
+          {SEASON_TABS.map(([k, l]) => (
+            <button key={k} role="tab" aria-selected={season === k} aria-pressed={season === k} onClick={() => pick(k)}>{l}</button>
+          ))}
+        </div>
+      </div>
+      {body}
+    </div>
+  );
+}

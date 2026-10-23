@@ -387,8 +387,9 @@ function attachWindows(rawTracks, scrobbleRows) {
 }
 
 /* Cross-join scrobbles → tracks to count genres/moods/tracks per time slice
-   (season, hour-of-day, day-of-week). Powers the Seasonal Favorites page; the
-   overview drill-down reads the cube instead. Computed once at load. */
+   (season, hour-of-day, day-of-week). Nothing renders it since #144 moved the
+   Seasonal page to /api/seasonal; the overview drill-down reads the cube. A
+   removal candidate, kept here only because the load path and tests carry it. */
 function buildDrill(rawTracks, scrobbleRows) {
   if (!rawTracks || !scrobbleRows || !scrobbleRows.length) return null;
   // Same index, same arbitration as the windows and the cube, so a scrobble
