@@ -450,6 +450,19 @@ section.block { margin-bottom: 16px; }
 .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
 .slicer-note { font-size: 12px; color: var(--muted-s); flex-basis: 100%; text-align: center; }
 .slicer-note b { color: var(--text-2); font-weight: 600; }
+/* Phone-only timeframe entry point: a floating chip that opens the slicer as a sheet (#59). */
+.tf-chip { display: none; }
+.sheet-scrim { position: fixed; inset: 0; z-index: 9996; display: flex; align-items: flex-end; background: color-mix(in oklab, var(--bg) 60%, transparent); backdrop-filter: blur(4px); animation: fadein .16s ease; }
+.sheet { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 18px 14px calc(18px + env(safe-area-inset-bottom)); background: var(--panel); border-top: var(--card-border); border-radius: var(--radius) var(--radius) 0 0; box-shadow: 0 -20px 60px -20px rgba(0,0,0,.8); }
+@media (max-width: 768px) {
+  .slicer-full:not(.keep) { display: none; }
+  .tf-chip { position: fixed; right: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 60; display: inline-flex; align-items: center; gap: 7px;
+             appearance: none; cursor: pointer; font-family: var(--font-body); font-size: 13px; font-weight: 600; color: var(--accent-ink);
+             background: var(--accent); border: 0; border-radius: var(--radius-pill); padding: 10px 15px; box-shadow: 0 10px 30px -8px rgba(0,0,0,.8); }
+  .tf-chip svg { width: 15px; height: 15px; }
+  /* still tappable on pages that ignore the range, so the sheet can say why */
+  .tf-chip.ignored { background: var(--panel-hi); color: var(--text-2); border: var(--card-border); }
+}
 
 /* ============================================================
    Explorer actions (shuffle / legend)

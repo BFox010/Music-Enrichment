@@ -48,6 +48,70 @@ function pageFromHash() {
   return PAGE_IDS.includes(id) ? id : null;
 }
 
+/* Pages that can't follow the shared timeframe say why instead of showing all
+   time under a "This month" label (#59). */
+const TF_IGNORED = {
+  coverage: "Coverage describes the whole library, so it ignores the timeframe.",
+  seasonal: "Seasonal favorites always covers your full history.",
+  forgotten: "Forgotten favorites compares your peak year with recent years, so it always uses your full history.",
+};
+
+/* One timeframe for every page (#59): set it anywhere and it follows you until
+   you change it. Desktop gets the chip row on each page. A phone keeps the row
+   on Overview and elsewhere gets a floating chip that opens it as a sheet. */
+function TimeframeSlicer({ timeframe, onChange, page }) {
+  const [open, setOpen] = useState(false);
+  const label = (TIMEFRAMES.find((t) => t[0] === timeframe) || TIMEFRAMES[0])[1];
+  const ignored = TF_IGNORED[page];
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e) => { if (e.key === "Escape") setOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+  const seg = (
+    <div className="seg" role="group" aria-label="Timeframe">
+      {TIMEFRAMES.map(([id, l]) => (
+        <button key={id} aria-pressed={timeframe === id} onClick={() => { onChange(id); setOpen(false); }}>{l}</button>
+      ))}
+    </div>
+  );
+  const note = (
+    <span className="slicer-note">
+      {ignored
+        ? ignored
+        : timeframe === "all"
+          ? "All recorded scrobbles"
+          : <>Plays counted within <b>{label.toLowerCase()}</b>{ANCHOR.stale ? <> ({anchorPeriodKey(timeframe)})</> : null} · every page follows it</>}
+      {!ignored && ANCHOR.stale && ANCHOR.dataEnd ? <> · data through <b>{ANCHOR.dataEnd}</b></> : null}
+    </span>
+  );
+  return (
+    <>
+      <div className={"slicer slicer-full" + (page === "overview" ? " keep" : "")}>
+        <span className="slicer-label">Timeframe</span>
+        {seg}
+        {note}
+      </div>
+      {page !== "overview" && (
+        <button className={"tf-chip" + (ignored ? " ignored" : "")} onClick={() => setOpen(true)} aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          {label} <span aria-hidden="true">▾</span>
+        </button>
+      )}
+      {open && (
+        <div className="sheet-scrim" onClick={() => setOpen(false)}>
+          <div className="sheet" role="dialog" aria-modal="true" aria-label="Timeframe" onClick={(e) => e.stopPropagation()}>
+            <span className="slicer-label">Timeframe</span>
+            {seg}
+            {note}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 function NavItem({ id, page, onGo, children }) {
   const active = page === id;
   return (
@@ -78,7 +142,11 @@ function App() {
   const [pointerFx, setPointerFx] = useState(() => readPref("ml.pointerfx") !== "off");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState("plays");
-  const [timeframe, setTimeframe] = useState("all");
+  const [timeframe, setTimeframe] = useState(() => {
+    const v = readPref("ml.timeframe");
+    return TIMEFRAMES.some((t) => t[0] === v) ? v : "all";
+  });
+  useEffect(() => { writePref("ml.timeframe", timeframe); }, [timeframe]);
   const [shuffleSeed, setShuffleSeed] = useState(1);
   const [infoOpen, setInfoOpen] = useState(false);
   const [filters, setFilters] = useState({ genre: "", mood: "", tag: "", decade: "", artist: "", firstFrom: "", firstTo: "" });
@@ -365,6 +433,12 @@ function App() {
 
   /* windowed play count for the active timeframe */
   const playOf = useCallback((t) => playInWindow(t, timeframe), [timeframe]);
+  // Client-computed pages (Albums, audio extremes) see only what was played in the window.
+  const tracksInWindow = useMemo(
+    () => (timeframe === "all" ? tracks : tracks.map((t) => ({ ...t, play: playOf(t) })).filter((t) => t.play > 0)),
+    [tracks, timeframe, playOf],
+  );
+  const win = windowParam(timeframe);
 
   /* Computed from the WHOLE library, so colors survive filtering and selection. */
   const genreColorMap = useMemo(() => {
@@ -658,25 +732,10 @@ function App() {
               Charts couldn't load: the ECharts script failed to download. Check the connection and reload the page.
             </div>
           )}
+          {page !== "sync" && <TimeframeSlicer timeframe={timeframe} onChange={setTimeframe} page={page} />}
 
         {/* ── PAGE: Overview ──────────────────────────────────────── */}
         <div style={{ display: page === "overview" ? "" : "none" }}>
-          <div className="slicer">
-            <span className="slicer-label">Timeframe</span>
-            <div className="seg" role="group" aria-label="Timeframe">
-              {TIMEFRAMES.map(([id, label]) => (
-                <button key={id} aria-pressed={timeframe === id} onClick={() => setTimeframe(id)}>{label}</button>
-              ))}
-            </div>
-            <span className="slicer-note">
-              {timeframe === "all"
-                ? "All recorded scrobbles"
-                : <>Plays counted within <b>{TIMEFRAMES.find((t) => t[0] === timeframe)[1].toLowerCase()}</b>{ANCHOR.stale ? <> ({anchorPeriodKey(timeframe)})</> : null} · every chart on this page</>}
-              {ANCHOR.stale && ANCHOR.dataEnd
-                ? <> · data through <b>{ANCHOR.dataEnd}</b></>
-                : null}
-            </span>
-          </div>
 
           <div className="kpis">
             <Kpi label="Tracks" val={nf(filtered.length)} sub={filtered.length !== tracks.length ? <>of <b>{nf(tracks.length)}</b> total</> : "unique in library"} />
@@ -731,23 +790,23 @@ function App() {
 
         {/* ── PAGE: Trajectory (overall timeline + per-artist) ────── */}
         <div style={{ display: page === "trajectory" ? "" : "none" }}>
-          {TrajectoryPage && <TrajectoryPage active={page === "trajectory"} refreshVersion={refreshVersion} />}
+          {TrajectoryPage && <TrajectoryPage active={page === "trajectory"} refreshVersion={refreshVersion} win={win} />}
         </div>
 
         {/* ── PAGE: Listening Map ─────────────────────────────────── */}
         <div style={{ display: page === "map" ? "" : "none" }}>
-          {ListeningMap && <ListeningMap active={page === "map"} refreshVersion={refreshVersion} knownYears={knownYears} />}
+          {ListeningMap && <ListeningMap active={page === "map"} refreshVersion={refreshVersion} knownYears={knownYears} win={win} />}
         </div>
 
         {/* ── PAGE: Audio Features ────────────────────────────────── */}
         <div style={{ display: page === "audio" ? "" : "none" }}>
-          {AudioFeaturesChart && <AudioFeaturesChart active={page === "audio"} refreshVersion={refreshVersion} />}
-          <AudioFeatureExtremes tracks={tracks} />
+          {AudioFeaturesChart && <AudioFeaturesChart active={page === "audio"} refreshVersion={refreshVersion} win={win} />}
+          <AudioFeatureExtremes tracks={tracksInWindow} />
         </div>
 
         {/* ── PAGE: Albums ────────────────────────────────────────── */}
         <div style={{ display: page === "albums" ? "" : "none" }}>
-          {AlbumsPage && <AlbumsPage active={page === "albums"} tracks={tracks} />}
+          {AlbumsPage && <AlbumsPage active={page === "albums"} tracks={tracksInWindow} />}
         </div>
 
         {/* ── PAGE: Seasonal Favorites ────────────────────────────── */}
@@ -766,7 +825,7 @@ function App() {
 
         {/* ── PAGE: Tag Constellation ─────────────────────────────── */}
         <div style={{ display: page === "constellation" ? "" : "none" }}>
-          {TagConstellation && <TagConstellation active={page === "constellation"} refreshVersion={refreshVersion} />}
+          {TagConstellation && <TagConstellation active={page === "constellation"} refreshVersion={refreshVersion} win={win} />}
         </div>
 
         {/* ── PAGE: Genre & Moods ─────────────────────────────────── */}

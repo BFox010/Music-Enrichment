@@ -104,6 +104,20 @@ function anchorPeriodKey(tf) {
   }
 }
 
+/* The server's `window` string for a timeframe ("" = all time), in the grammar
+   app/metrics.py::window_predicate parses. Weeks have no key form there, so an
+   ISO week goes as its Monday–Sunday date range. */
+function windowParam(tf) {
+  const key = anchorPeriodKey(tf);
+  const wk = /^(\d{4})-W(\d{2})$/.exec(key);
+  if (!wk) return key;
+  // ISO week 1 is the week holding 4 January.
+  const jan4 = new Date(Date.UTC(+wk[1], 0, 4));
+  const mon = new Date(jan4.getTime() - ((jan4.getUTCDay() || 7) - 1) * 86400000 + (+wk[2] - 1) * 7 * 86400000);
+  const sun = new Date(mon.getTime() + 6 * 86400000);
+  return `${mon.toISOString().slice(0, 10)}:${sun.toISOString().slice(0, 10)}`;
+}
+
 /* Preferences. localStorage throws when site storage is blocked, and these
    reads run during first render, so an unguarded call blanks the page (#113).
    A failed read means "no preference"; a failed write is dropped. */

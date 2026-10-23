@@ -108,6 +108,13 @@ function ChartLoading({ height = 420 }) {
 }
 
 /* ── shared bits ── */
+// "&window=…" for the dashboard's shared timeframe (#59); "" for all time.
+const winQ = (win) => (win ? `&window=${encodeURIComponent(win)}` : "");
+// Joins query parts, dropping empty ones, so all time keeps the bare URL.
+const withQuery = (path, ...parts) => {
+  const q = parts.filter(Boolean).map((p) => p.replace(/^&/, "")).join("&");
+  return q ? `${path}?${q}` : path;
+};
 // one-line explainer that sits directly under a card-head
 const cardDesc  = { margin: "0 0 16px", fontSize: 12.5, lineHeight: 1.55, color: "var(--muted-s)", maxWidth: 640 };
 
@@ -116,14 +123,14 @@ const cardDesc  = { margin: "0 0 16px", fontSize: 12.5, lineHeight: 1.55, color:
 /* The Trajectory page unmounts whichever view is hidden rather than leaving an
    idle ECharts instance behind the toggle (#31), so this view's state has to
    outlive the component. Module scope, not a ref — the component is gone in
-   between. `data` is keyed by the year/month toggle. */
+   between. `data` is keyed by the year/month toggle plus the window. */
 const __timelineState = { by: "year", data: {}, ver: 0 };
 
-function TimelineChart({ active, refreshVersion = 0 }) {
+function TimelineChart({ active, refreshVersion = 0, win = "" }) {
   const elRef = useRef(null);
   const chart = useEChart(elRef);
   const [by, setBy] = useState(__timelineState.by);
-  const [rows, setRows] = useState(() => __timelineState.data[__timelineState.by] || null);
+  const [rows, setRows] = useState(() => __timelineState.data[__timelineState.by + "|" + win] || null);
   const loading = rows === null;
   useEffect(() => { __timelineState.by = by; });
 
@@ -137,16 +144,17 @@ function TimelineChart({ active, refreshVersion = 0 }) {
       __timelineState.ver = refreshVersion;
       __timelineState.data = {};
     }
-    const cached = __timelineState.data[by];
+    const key = by + "|" + win;
+    const cached = __timelineState.data[key];
     if (cached) { setRows(cached); return; }
     setRows(null);
     let stale = false;
-    fetch(`/api/timeline?by=${by}`)
+    fetch(`/api/timeline?by=${by}${winQ(win)}`)
       .then((r) => r.ok ? r.json() : Promise.reject(r.statusText))
-      .then((d) => { __timelineState.data[by] = d || []; if (!stale) setRows(d || []); })
+      .then((d) => { __timelineState.data[key] = d || []; if (!stale) setRows(d || []); })
       .catch(() => { if (!stale) setRows([]); });
     return () => { stale = true; };
-  }, [active, by, refreshVersion]);
+  }, [active, by, refreshVersion, win]);
 
   useEffect(() => {
     if (!active || !chart.current || !rows?.length) return;
@@ -243,7 +251,7 @@ function artistPalette() {
    `slots` too: dropping it on unmount would repaint every line on return. */
 const __trajectoryState = { raw: null, mode: "lines", selected: null, query: "", slots: null, ver: 0 };
 
-function ArtistTrajectory({ active, refreshVersion = 0 }) {
+function ArtistTrajectory({ active, refreshVersion = 0, win = "" }) {
   const elRef = useRef(null);
   const chart = useEChart(elRef);
   const [raw, setRaw] = useState(__trajectoryState.raw);
@@ -268,9 +276,9 @@ function ArtistTrajectory({ active, refreshVersion = 0 }) {
       __trajectoryState.raw = null;
       if (raw) { setLoading(true); setRaw(null); return; }
     }
-    if (raw) return;
+    if (raw && raw.win === win) return;
     setLoading(true);
-    fetch(`/api/artist-trajectory?top=${TRAJECTORY_TOP}`)
+    fetch(`/api/artist-trajectory?top=${TRAJECTORY_TOP}${winQ(win)}`)
       .then((r) => r.ok ? r.json() : Promise.reject(r.statusText))
       .then((d) => {
         const rows = (d && d.data) || [];
@@ -278,14 +286,15 @@ function ArtistTrajectory({ active, refreshVersion = 0 }) {
         // Straight into module state as well as component state: the view can be
         // toggled away mid-flight, and this is the page's one big fetch — a
         // response already paid for should not be thrown away with the unmount.
-        __trajectoryState.raw = { data: rows };
-        __trajectoryState.selected = seed;
+        __trajectoryState.raw = { data: rows, win };
+        // A new window keeps the artists you picked; only a first load seeds.
+        if (!__trajectoryState.selected || !__trajectoryState.selected.size) __trajectoryState.selected = seed;
         setLoading(false);
         setRaw(__trajectoryState.raw);
-        setSelected(seed);
+        setSelected(__trajectoryState.selected);
       })
       .catch(() => setLoading(false));
-  }, [active, raw, refreshVersion]);
+  }, [active, raw, refreshVersion, win]);
 
   const artists = useMemo(() => (raw ? rankArtists(raw.data) : []), [raw]);
   const picked = useMemo(() => (selected ? artists.filter((a) => selected.has(a.name)) : []), [artists, selected]);
@@ -418,7 +427,7 @@ function ArtistTrajectory({ active, refreshVersion = 0 }) {
    avoid in the first place. Each view keeps its fetched payload and its own
    controls in module state (__timelineState / __trajectoryState), so coming
    back to a view is a re-render rather than a re-fetch. */
-function TrajectoryPage({ active, refreshVersion = 0 }) {
+function TrajectoryPage({ active, refreshVersion = 0, win = "" }) {
   const [view, setView] = useState("overall");
   return (
     <div>
@@ -440,14 +449,14 @@ function TrajectoryPage({ active, refreshVersion = 0 }) {
         </span>
       </div>
       {view === "overall"
-        ? <TimelineChart active={active} refreshVersion={refreshVersion} />
-        : <ArtistTrajectory active={active} refreshVersion={refreshVersion} />}
+        ? <TimelineChart active={active} refreshVersion={refreshVersion} win={win} />
+        : <ArtistTrajectory active={active} refreshVersion={refreshVersion} win={win} />}
     </div>
   );
 }
 
 /* ── Listening Map: calendar heatmap (per year) + hour×day grid ── */
-function ListeningMap({ active, refreshVersion = 0, knownYears = null }) {
+function ListeningMap({ active, refreshVersion = 0, knownYears = null, win = "" }) {
   const calRef  = useRef(null);
   const hwRef   = useRef(null);
   const calChart = useEChart(calRef);
@@ -468,8 +477,7 @@ function ListeningMap({ active, refreshVersion = 0, knownYears = null }) {
     // Clicking 2023 then 2024 quickly could draw 2024 under a "2023" selection
     // when the responses crossed (#113); only the newest request may land.
     let stale = false;
-    const q = year != null ? `?year=${year}` : "";
-    fetch("/api/time-of-day" + q)
+    fetch(withQuery("/api/time-of-day", year != null && `year=${year}`, winQ(win)))
       .then((r) => r.ok ? r.json() : Promise.reject(r.statusText))
       .then((data) => {
         if (stale) return;
@@ -481,14 +489,18 @@ function ListeningMap({ active, refreshVersion = 0, knownYears = null }) {
           return;
         }
         // Every response carries the year list, so a year a sync just added
-        // appears without a separate request.
-        if (data.years && data.years.length) setYears(data.years);
+        // appears without a separate request. A window that excludes the shown
+        // year moves the calendar to the window's latest year.
+        if (data.years && data.years.length) {
+          setYears(data.years);
+          if (!data.years.includes(year)) { setYear(data.years[data.years.length - 1]); return; }
+        }
         setLoading(false);
         setMapData({ year, data });
       })
       .catch(() => { if (!stale) setLoading(false); });
     return () => { stale = true; };
-  }, [active, year, refreshVersion]);
+  }, [active, year, refreshVersion, win]);
 
   useEffect(() => {
     if (!active || !mapData) return;
@@ -608,7 +620,7 @@ const AF_FEATURES = {
 /* Outlives a page switch, like __trajectoryState. */
 const __afState = { x: "energy", y: "valence" };
 
-function AudioFeaturesChart({ active, refreshVersion = 0 }) {
+function AudioFeaturesChart({ active, refreshVersion = 0, win = "" }) {
   const scRef   = useRef(null);
   const histRef = useRef(null);
   const scChart   = useEChart(scRef);
@@ -632,7 +644,7 @@ function AudioFeaturesChart({ active, refreshVersion = 0 }) {
     if (!active) return;
     setLoading(true);
     let stale = false;
-    fetch("/api/audio-features")
+    fetch(withQuery("/api/audio-features", winQ(win)))
       .then((r) => r.ok ? r.json() : Promise.reject(r.statusText))
       .then((d) => {
         if (stale) return;
@@ -641,7 +653,7 @@ function AudioFeaturesChart({ active, refreshVersion = 0 }) {
       })
       .catch(() => { if (!stale) setLoading(false); });
     return () => { stale = true; };
-  }, [active, refreshVersion]);
+  }, [active, refreshVersion, win]);
 
   useEffect(() => {
     if (!active || !afData) return;
@@ -841,7 +853,7 @@ function computeAlbums(tracks, { top = 60, minTracks = 3 } = {}) {
   const out = [];
   for (const rec of byAlbum.values()) {
     const n = rec.plays.length;
-    if (n < minTracks) continue;
+    if (n < minTracks || !rec.total) continue;
     let spread = 0;
     if (rec.total > 0 && n > 1) {
       // normalized play-count entropy: 1 = perfectly even, →0 = one track dominates
@@ -940,7 +952,7 @@ function AlbumsPage({ active, tracks }) {
 }
 
 /* ── Tag Constellation (force graph) ── */
-function TagConstellation({ active, refreshVersion = 0 }) {
+function TagConstellation({ active, refreshVersion = 0, win = "" }) {
   const elRef = useRef(null);
   const chart = useEChart(elRef);
   const [field, setField] = useState("discogs_styles");
@@ -958,7 +970,7 @@ function TagConstellation({ active, refreshVersion = 0 }) {
     setLoading(true);
     let stale = false;
     const minCount = field === "mood_tags" ? 1 : 15;
-    fetch(`/api/tag-graph?field=${field}&min_count=${minCount}`)
+    fetch(`/api/tag-graph?field=${field}&min_count=${minCount}${winQ(win)}`)
       .then((r) => r.ok ? r.json() : Promise.reject(r.statusText))
       .then((g) => {
         if (stale) return;
@@ -967,7 +979,7 @@ function TagConstellation({ active, refreshVersion = 0 }) {
       })
       .catch(() => { if (!stale) setLoading(false); });
     return () => { stale = true; };
-  }, [active, field, refreshVersion]);
+  }, [active, field, refreshVersion, win]);
 
   // Layout is keyed on the instance as well as the data, so a graph that
   // arrived before ECharts finished loading is drawn once it does (#113).

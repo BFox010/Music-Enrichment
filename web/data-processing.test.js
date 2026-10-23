@@ -370,3 +370,16 @@ test("normalizeTrack carries artwork_url through as art", () => {
   assert.equal(normalizeTrack({ artist: "A", track: "T", artwork_url: "https://x/c.jpg" }, 0).art, "https://x/c.jpg");
   assert.equal(normalizeTrack({ artist: "A", track: "T" }, 0).art, null);
 });
+
+// #59: the shared timeframe reaches the API as window_predicate's grammar.
+test("windowParam maps each timeframe onto the server's window forms", () => {
+  adoptAnchor({ curYear: 2026, lastYear: 2025, curMonthKey: "2026-10", lastMonthKey: "2026-09",
+    curSeasonKey: "2026-fall", lastSeasonKey: "2026-summer", curWeekKey: "2026-W43", lastWeekKey: "2026-W01" });
+  assert.equal(windowParam("all"), "");
+  assert.equal(windowParam("year_this"), "2026");
+  assert.equal(windowParam("month_last"), "2026-09");
+  assert.equal(windowParam("season_this"), "2026-fall");
+  assert.equal(windowParam("week_this"), "2026-10-19:2026-10-25");
+  // 2026-W01 starts in the previous calendar year.
+  assert.equal(windowParam("week_last"), "2025-12-29:2026-01-04");
+});
