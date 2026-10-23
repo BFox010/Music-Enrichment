@@ -381,11 +381,11 @@ class TestWindowPredicate:
         assert p(self.JUL) and not p(self.JAN) and not p(self.OLD)
 
     def test_winter_spans_the_year_boundary(self):
-        """December and January are both winter — the one case a naive
-        month-range check gets wrong."""
+        """December belongs to the winter ending the following year."""
         p = metrics.window_predicate("2025-winter")
         assert p(self.JAN)
-        assert p(self._scrobble("2025-12-05T10:00:00Z", 2025, 12))
+        assert p(self._scrobble("2024-12-05T10:00:00Z", 2024, 12))
+        assert not p(self._scrobble("2025-12-05T10:00:00Z", 2025, 12))
 
     def test_explicit_range(self):
         p = metrics.window_predicate("2025-01-01:2025-06-30")

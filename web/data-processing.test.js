@@ -440,3 +440,23 @@ test("normalization retains audio provenance and available raw inputs including 
   const af = { energy: 0.5, source: "exportify", tempo: 124, loudness: -5, mode: 0 };
   assert.deepEqual(normalizeTrack({ audio_features: af }, 0).af, af);
 });
+
+test("season keys name winter for its ending year", () => {
+  for (const [date, expected] of [["2025-12-01", "2026-winter"], ["2026-02-28", "2026-winter"], ["2026-03-01", "2026-spring"]]) {
+    assert.equal(seasonKeyOf(new Date(`${date}T12:00:00Z`)), expected);
+  }
+});
+
+test("windows and cube keep December with January and February", () => {
+  const rows = ["2025-12-01", "2026-01-01", "2026-02-28", "2026-03-01"].map((date) =>
+    scrobble("A", "song", date, { season: date.endsWith("03-01") ? "spring" : "winter" }));
+  const tracks = [track("A", "song")];
+  const windows = buildPlayWindows(rows, buildTrackIndex(tracks));
+  assert.equal(ANCHOR.curSeasonKey, "2026-spring");
+  assert.equal(ANCHOR.lastSeasonKey, "2026-winter");
+  assert.equal(windows.get(0).ts, 1);
+  assert.equal(windows.get(0).ls, 3);
+  assert.deepEqual(Array.from(buildCube(tracks, rows).tf, (bits) => bits & 12), [8, 8, 8, 4]);
+  delete rows[0].month;
+  assert.equal(buildPlayWindows(rows, buildTrackIndex(tracks)).get(0).ls, 3);
+});

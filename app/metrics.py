@@ -108,6 +108,11 @@ def _all_time(scrobble: dict) -> bool:
     return True
 
 
+def _season_year(year: Optional[int], month: Optional[int]) -> Optional[int]:
+    """Name winter for the year containing its January and February."""
+    return year + (month == 12) if year is not None else None
+
+
 def window_predicate(window: Optional[str]) -> Callable[[dict], bool]:
     """Compile a listening window once, rather than parsing it per scrobble.
 
@@ -134,7 +139,7 @@ def window_predicate(window: Optional[str]) -> Callable[[dict], bool]:
         def _season(s: dict) -> bool:
             month = s.get("month")
             return (
-                str(s.get("year")) == year
+                str(_season_year(s.get("year"), month)) == year
                 and month is not None
                 and SEASON_BY_MONTH.get(month) == name
             )
@@ -387,6 +392,7 @@ def time_of_day(year: Optional[int] = None, window: Optional[str] = None) -> dic
             continue
         if s.get("year") is not None:
             years.add(s["year"])
+        # Hours and calendar days remain UTC until #115.
         hour, dow = s.get("hour"), s.get("day_of_week")
         if hour is not None and dow is not None:
             hw[(hour, dow)] += 1
@@ -896,3 +902,112 @@ def tag_graph(
         if a in kept and b in kept
     ]
     return {"nodes": nodes, "edges": edges, "field": field, "min_count": min_count}
+
+
+def seasonal(season: str) -> dict[str, Any]:
+    """Seasonal habits and recurring favorites over the full scrobble history."""
+    snap = get_snapshot()
+    index = _track_index(snap)
+    total = 0
+    days, baseline_days = set(), set()
+    hours, baseline_hours = [0] * 24, [0] * 24
+    dow, baseline_dow = [0] * 7, [0] * 7
+    counts: Counter = Counter()
+    year_counts: Counter = Counter()
+    year_artists = defaultdict(Counter)
+    track_years = defaultdict(set)
+    tracks = {}
+    first = {}
+    selected = {name: Counter() for name in ("genres", "moods", "artists")}
+    baseline = {name: Counter() for name in selected}
+    for s in snap.scrobbles:
+        month = s.get("month")
+        name = SEASON_BY_MONTH.get(month)
+        in_season = name == season
+        stamp = s.get("scrobbled_at") or ""
+        # Hours and days use the stored UTC buckets until #115.
+        hour, weekday = s.get("hour"), s.get("day_of_week")
+        if stamp:
+            baseline_days.add(stamp[:10])
+        if hour is not None and 0 <= hour < 24:
+            baseline_hours[hour] += 1
+        if weekday is not None and 0 <= weekday < 7:
+            baseline_dow[weekday] += 1
+        if in_season:
+            total += 1
+            if stamp:
+                days.add(stamp[:10])
+            if hour is not None and 0 <= hour < 24:
+                hours[hour] += 1
+            if weekday is not None and 0 <= weekday < 7:
+                dow[weekday] += 1
+            year = _season_year(s.get("year"), month)
+            if year is not None:
+                year_counts[year] += 1
+        track = _lookup(index, s)
+        if track is None:
+            continue
+        key = _name_key(track)
+        tracks[key] = track
+        if stamp and (key not in first or stamp < first[key][0]):
+            first[key] = (stamp, name)
+        artist = track.get("artist") or ""
+        tags = {
+            "genres": track.get("genres") or [],
+            "moods": track.get("mood_tags") or [],
+            "artists": [artist] if artist else [],
+        }
+        for field, names in tags.items():
+            for tag in set(names):
+                if tag:
+                    baseline[field][tag] += 1
+                    if in_season:
+                        selected[field][tag] += 1
+        if in_season:
+            counts[key] += 1
+            if year is not None:
+                track_years[key].add(year)
+                if artist:
+                    year_artists[year][artist] += 1
+
+    all_plays = len(snap.scrobbles)
+    scale = total / all_plays if all_plays else 0.0
+    defining = {}
+    for field, values in selected.items():
+        rows = [
+            {"name": name, "plays": plays,
+             "lift": (plays / total) / (baseline[field][name] / all_plays)}
+            for name, plays in values.items() if plays >= 10
+        ]
+        rows.sort(key=lambda r: (-r["lift"], -r["plays"], r["name"]))
+        defining[field] = rows[:6]
+
+    def track_row(key):
+        track = tracks[key]
+        return {"id": track.get("canonical_track_id"), "track": track.get("track") or "",
+                "artist": track.get("artist") or "", "plays": counts[key]}
+
+    ranked = sorted(counts, key=lambda key: (-counts[key], key))
+    staples = sorted(
+        (key for key in counts if len(track_years[key]) >= 3),
+        key=lambda key: (-len(track_years[key]), -counts[key], key),
+    )
+    years = []
+    for year, plays in sorted(year_counts.items()):
+        artists = year_artists[year]
+        years.append({
+            "label": f"{year - 1}\u2013{str(year)[-2:]}" if season == "winter" else str(year),
+            "season_year": year, "plays": plays,
+            "top_artist": min(artists, key=lambda a: (-artists[a], a)) if artists else None,
+        })
+    return {
+        "season": season, "total": total, "share": scale,
+        "active_days": len(days), "plays_per_day": total / len(days) if days else 0.0,
+        "baseline_plays_per_day": all_plays / len(baseline_days) if baseline_days else 0.0,
+        "artists": len(selected["artists"]),
+        "discoveries": sum(name == season for _, name in first.values()),
+        "years": years, "hours": hours, "baseline_hours": [n * scale for n in baseline_hours],
+        "dow": dow, "baseline_dow": [n * scale for n in baseline_dow],
+        "defining": defining, "top_tracks": [track_row(key) for key in ranked[:20]],
+        "staples": [dict(track_row(key), years=sorted(track_years[key])) for key in staples[:12]],
+    }

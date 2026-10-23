@@ -20,9 +20,12 @@ function isoWeekKey(d) {
   return `${t.getUTCFullYear()}-W${_pad2(week)}`;
 }
 
+function seasonKey(year, month) {
+  return `${Number(year) + (Number(month) === 12 ? 1 : 0)}-${SEASON_BY_MONTH[month]}`;
+}
+
 function seasonKeyOf(d) {
-  const season = SEASON_BY_MONTH[d.getUTCMonth() + 1];
-  return `${d.getUTCFullYear()}-${season}`;
+  return seasonKey(d.getUTCFullYear(), d.getUTCMonth() + 1);
 }
 
 /* Timeframe anchor. Don't anchor on the wall clock alone: a library not synced
@@ -266,6 +269,7 @@ function detectDropKind(rows) {
 }
 
 function aggregateScrobbles(rows) {
+  // Hours and days remain UTC until #115.
   const byHour = Array(24).fill(0), byDow = Array(7).fill(0), bySeason = { winter: 0, spring: 0, summer: 0, fall: 0 }, byYear = {};
   let total = 0;
   for (const s of rows) {
@@ -359,8 +363,8 @@ function buildPlayWindows(scrobbleRows, idx) {
     if (wk === ANCHOR.curWeekKey) e.tw++;
     else if (wk === ANCHOR.lastWeekKey) e.lw++;
 
-    const sk = s.season != null && s.year != null
-      ? `${s.year}-${s.season}`
+    const sk = s.month != null && s.year != null
+      ? seasonKey(s.year, s.month)
       : seasonKeyOf(d);
     if (sk === ANCHOR.curSeasonKey) e.ts++;
     else if (sk === ANCHOR.lastSeasonKey) e.ls++;
@@ -467,7 +471,7 @@ function buildCube(rawTracks, scrobbleRows) {
       if (wk === ANCHOR.curWeekKey) bits |= TF_BITS.week_this;
       else if (wk === ANCHOR.lastWeekKey) bits |= TF_BITS.week_last;
 
-      const sk = (s.season != null && s.year != null) ? `${s.year}-${s.season}` : seasonKeyOf(d);
+      const sk = (s.month != null && s.year != null) ? seasonKey(s.year, s.month) : seasonKeyOf(d);
       if (sk === ANCHOR.curSeasonKey) bits |= TF_BITS.season_this;
       else if (sk === ANCHOR.lastSeasonKey) bits |= TF_BITS.season_last;
     }

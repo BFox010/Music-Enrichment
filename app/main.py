@@ -118,6 +118,11 @@ def api_moods(window: Optional[str] = _WINDOW):
     return metrics.moods(window=window)
 
 
+@app.get("/api/seasonal")
+def api_seasonal(season: str = Query(..., pattern="^(winter|spring|summer|fall)$")):
+    return metrics.seasonal(season)
+
+
 @app.get("/api/search")
 def api_search(q: str = Query(""), limit: int = Query(8, ge=1, le=100)):
     return metrics.search(q=q, limit=limit)
