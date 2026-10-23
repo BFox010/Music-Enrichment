@@ -707,21 +707,46 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
 .rh-tick { fill: var(--muted-s); font-family: var(--font-mono); font-size: 9px; letter-spacing: .04em; }
 
 /* audio-feature extremes (top/bottom tracks per feature) */
-.afx-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }
+.afx-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 26px; }
 .afx-col-title { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted-s); font-weight: 600; margin-bottom: 12px; }
 .afx-scroll { max-height: 560px; overflow-y: auto; padding-right: 8px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .afx-scroll::-webkit-scrollbar { width: 8px; }
 .afx-scroll::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
 .afx-scroll::-webkit-scrollbar-track { background: transparent; }
 .afx-rows { display: flex; flex-direction: column; gap: 10px; }
-.afx-row { display: grid; grid-template-columns: 18px 1fr 64px auto; align-items: center; gap: 10px; }
+.afx-item { min-width: 0; }
+.afx-row { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: center; gap: 4px 10px; cursor: pointer; padding: 6px 0; list-style: none; }
+.afx-row::-webkit-details-marker { display: none; }
+.afx-row:focus-visible, .afx-help > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.afx-item[open] .afx-row { background: var(--track-bg); }
+.afx-meta { grid-column: 2; grid-row: 1; min-width: 0; }
+.afx-row .afx-val { grid-column: 2; text-align: left; }
+.afx-row .afx-bar { grid-column: 2; }
 .afx-rank { font-family: var(--font-mono); font-size: 11px; color: var(--faint); text-align: right; font-weight: 600; }
-.afx-meta { min-width: 0; }
-.afx-track { font-size: 12.5px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.afx-artist { font-size: 11px; color: var(--muted-s); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.afx-bar { height: 7px; background: var(--track-bg); border-radius: var(--bar-radius); overflow: hidden; }
-.afx-bar > span { display: block; height: 100%; border-radius: var(--bar-radius); transition: width .5s cubic-bezier(.2,.7,.2,1); }
+.afx-track { display: block; font-size: 12.5px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.afx-artist { display: block; font-size: 11px; color: var(--muted-s); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.afx-bar { position: relative; height: 5px; margin: 4px 3px; background: var(--track-bg); border-radius: var(--bar-radius); }
+.afx-bar > span { position: absolute; width: 3px; height: 9px; top: -2px; transform: translateX(-50%); border-radius: 2px; }
 .afx-val { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-2); font-variant-numeric: tabular-nums; font-weight: 600; min-width: 30px; text-align: right; }
+
+.afx-help { border-bottom: 1px solid var(--line); margin-bottom: 16px; padding-bottom: 12px; font-size: 12px; line-height: 1.6; color: var(--muted-s); }
+.afx-help > summary { cursor: pointer; color: var(--text-2); font-weight: 600; padding: 8px 0; }
+.afx-help-body { overflow-wrap: anywhere; }
+.afx-help ul { margin: 6px 0 12px; padding-left: 18px; }
+.afx-help li { margin-bottom: 8px; }
+.afx-example { color: var(--text-2); }
+.afx-help p, .afx-detail p { margin: 8px 0; }
+.afx-quadrant { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); max-width: 460px; }
+.afx-quadrant > div { padding: 8px; background: var(--panel); }
+.afx-quadrant .afx-quadrant-axis { grid-column: 1 / -1; color: var(--text-2); }
+.afx-quadrant strong, .afx-quadrant span { display: block; }
+.afx-quadrant strong { color: var(--text-2); }
+.afx-reading { font-size: 11.5px; line-height: 1.6; color: var(--muted-s); margin: 0 0 16px; }
+.afx-detail { padding: 8px 0 8px 32px; font-size: 11.5px; line-height: 1.6; color: var(--muted-s); overflow-wrap: anywhere; }
+.afx-detail-name { color: var(--text-2); }
+.afx-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+.afx-values dt { color: var(--muted-s); }
+.afx-values dd { margin: 0; color: var(--text-2); font-variant-numeric: tabular-nums; }
 
 /* seasonal favorites */
 .seasonal-grid { gap: 16px; }

@@ -39,10 +39,10 @@ MIN_TRACK_FIELDS: tuple[str, ...] = (
     "artist_normalized", "track_normalized", "identity_aliases",
 )
 
-# Charted client-side. The rest (tempo, loudness, …) stay server-side in
-# /api/audio-features.
+# Keep provenance and raw inputs so the client can explain feature rankings.
 _MIN_AUDIO_FEATURES: tuple[str, ...] = (
     "energy", "valence", "danceability", "acousticness",
+    "source", "tempo", "loudness", "mode",
 )
 
 

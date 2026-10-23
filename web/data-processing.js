@@ -162,6 +162,32 @@ function loadedState(prevData, result) {
   };
 }
 
+/* Inclusive tails avoid calling a large tie group "top 1%". The strip uses
+   the midrank, so exact ties occupy the same position in the distribution. */
+function audioFeatureDistribution(tracks, feature) {
+  const rated = (tracks || [])
+    .filter((t) => t.af && typeof t.af[feature] === "number" && Number.isFinite(t.af[feature]))
+    .map((t) => ({ ...t, _v: t.af[feature] }))
+    .sort((a, b) => a._v - b._v || a.artist.localeCompare(b.artist) || a.track.localeCompare(b.track) || a.i - b.i);
+  for (let start = 0; start < rated.length;) {
+    let end = start + 1;
+    while (end < rated.length && rated[end]._v === rated[start]._v) end++;
+    for (let j = start; j < end; j++) {
+      rated[j]._percentile = (start + (end - start) / 2) / rated.length;
+      rated[j]._topPercent = 100 * (rated.length - start) / rated.length;
+      rated[j]._bottomPercent = 100 * end / rated.length;
+    }
+    start = end;
+  }
+  return rated;
+}
+
+function audioMoodQuadrant(energy, valence) {
+  if (!Number.isFinite(energy) || !Number.isFinite(valence)) return null;
+  if (energy >= 0.5) return valence >= 0.5 ? "Happy / upbeat" : "Intense / angry";
+  return valence >= 0.5 ? "Calm / content" : "Sad / low";
+}
+
 function normalizeTrack(raw, i) {
   return {
     i,

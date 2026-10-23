@@ -469,12 +469,18 @@ class TestTracksMinJsonl:
         assert row["artist"] == "Portishead"
         assert row["audio_features"] == {
             "energy": 0.4, "valence": 0.2, "danceability": 0.5, "acousticness": 0.6,
+            "tempo": 85.0, "loudness": -8.0,
         }
         # id-presence flags collapsed to booleans
         assert row["musicbrainz_id"] is False and row["spotify_id"] is False
         # trimmed fields must be absent
         for gone in ("enriched_at", "curation_state"):
             assert gone not in row
+
+    def test_explainer_inputs_survive_projection(self):
+        af = {"source": "reccobeats", "tempo": 124.0, "loudness": -5.0, "mode": 0}
+        assert project_min_track({"audio_features": af})["audio_features"] == af
+        assert project_min_track({"audio_features": {}})["audio_features"] == {}
 
     def test_conditional_304(self, client):
         etag = client.get("/tracks.min.jsonl").headers["etag"]

@@ -391,3 +391,52 @@ test("albumId matches the server's album ids", () => {
   assert.equal(albumId(" Beyoncé ", "Été"), "YmV5b25jw6kAw6l0w6k");
   assert.equal(albumId("", "x"), "");
 });
+
+test("audio feature tails include ties and strips use equal midranks", () => {
+  const tracks = [0.1, 0.5, 0.9, 0.9].map((energy, i) => normalizeTrack({ artist: "A", track: String(i), audio_features: { energy } }, i));
+  const rated = audioFeatureDistribution(tracks, "energy");
+  assert.deepEqual(rated.map((t) => t._topPercent), [100, 75, 50, 50]);
+  assert.deepEqual(rated.map((t) => t._bottomPercent), [25, 50, 100, 100]);
+  assert.deepEqual(rated.map((t) => t._percentile), [0.125, 0.375, 0.75, 0.75]);
+  assert.equal(tracks[0]._percentile, undefined);
+});
+
+test("audio distributions handle empty, singleton, identical and invalid values", () => {
+  assert.deepEqual(audioFeatureDistribution([], "energy"), []);
+  const tracks = [0, 0, null, undefined, NaN, Infinity, "0.8"].map((energy, i) => normalizeTrack({ artist: "A", track: String(i), audio_features: { energy } }, i));
+  const rated = audioFeatureDistribution(tracks, "energy");
+  assert.equal(rated.length, 2);
+  for (const t of rated) {
+    assert.equal(t._percentile, 0.5);
+    assert.equal(t._topPercent, 100);
+    assert.equal(t._bottomPercent, 100);
+  }
+  assert.equal(audioFeatureDistribution(tracks.slice(0, 1), "energy")[0]._percentile, 0.5);
+});
+
+test("audio distributions sort exact ties alphabetically without merging nearby values", () => {
+  const rows = [
+    { i: 0, artist: "Z", track: "T", af: { energy: 0.99 } },
+    { i: 1, artist: "A", track: "T", af: { energy: 0.99 } },
+    { i: 2, artist: "A", track: "T", af: { energy: 0.991 } },
+  ];
+  const rated = audioFeatureDistribution(rows, "energy");
+  assert.deepEqual(rated.map((t) => t.i), [1, 0, 2]);
+  assert.equal(rated[0]._percentile, rated[1]._percentile);
+  assert.ok(rated[2]._percentile > rated[1]._percentile);
+});
+
+test("energy and valence quadrants use the midpoint and decline missing inputs", () => {
+  assert.equal(audioMoodQuadrant(0.8, 0.8), "Happy / upbeat");
+  assert.equal(audioMoodQuadrant(0.8, 0.2), "Intense / angry");
+  assert.equal(audioMoodQuadrant(0.2, 0.8), "Calm / content");
+  assert.equal(audioMoodQuadrant(0.2, 0.2), "Sad / low");
+  assert.equal(audioMoodQuadrant(0.5, 0.5), "Happy / upbeat");
+  assert.equal(audioMoodQuadrant(null, 0.8), null);
+  assert.equal(audioMoodQuadrant(0.8, NaN), null);
+});
+
+test("normalization retains audio provenance and available raw inputs including mode zero", () => {
+  const af = { energy: 0.5, source: "exportify", tempo: 124, loudness: -5, mode: 0 };
+  assert.deepEqual(normalizeTrack({ audio_features: af }, 0).af, af);
+});
