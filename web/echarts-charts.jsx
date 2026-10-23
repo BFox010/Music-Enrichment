@@ -831,7 +831,8 @@ function computeAlbums(tracks, { top = 60, minTracks = 3 } = {}) {
     if (!album) continue;
     const key = (t.artist || "").toLowerCase() + "\x00" + album.toLowerCase();
     let rec = byAlbum.get(key);
-    if (!rec) { rec = { plays: [], total: 0, artist: t.artist, album, years: new Set() }; byAlbum.set(key, rec); }
+    if (!rec) { rec = { plays: [], total: 0, artist: t.artist, album, years: new Set(), art: null }; byAlbum.set(key, rec); }
+    if (!rec.art && t.art) rec.art = t.art;
     const p = t.play || 0;
     rec.plays.push(p);
     rec.total += p;
@@ -850,12 +851,35 @@ function computeAlbums(tracks, { top = 60, minTracks = 3 } = {}) {
     }
     out.push({
       album: rec.album, artist: rec.artist, track_count: n, plays: rec.total,
-      spread, year: rec.years.size ? Math.min(...rec.years) : null,
+      spread, year: rec.years.size ? Math.min(...rec.years) : null, art: rec.art,
     });
   }
   out.sort((a, b) => b.plays - a.plays);
   return out.slice(0, top);
 }
+// One description per sort, swapped with the chip (#141). Spread is entropy over
+// the album's tracks in your library, not over its full tracklist (none is stored).
+const ALBUM_SORT_DESC = {
+  plays: <><b>Plays</b> totals every scrobble across the album's tracks. Your most-listened records come first.</>,
+  spread: <><b>Spread</b> is how evenly your plays fall across the tracks you've played from the album. 100% means they share the plays equally; a low score means one or two tracks carried it.</>,
+  tracks: <><b>Tracks</b> counts the different songs you've played from the album. A high count is a record you explored, not just its singles.</>,
+};
+
+// Cover when the pipeline found one (artwork_url, #130); the lettered gradient
+// otherwise, and again if the image fails to load.
+function AlbumArt({ album, src }) {
+  const [failed, setFailed] = useState(false);
+  const hue = _albumHue(album || "");
+  const fallback = { background: `linear-gradient(135deg, hsl(${hue} 52% 44%), hsl(${(hue + 42) % 360} 50% 28%))` };
+  return (
+    <span className="album-art" style={fallback}>
+      {src && !failed
+        ? <img src={src} alt="" loading="lazy" decoding="async" width="44" height="44" onError={() => setFailed(true)} />
+        : (album || "?").charAt(0).toUpperCase()}
+    </span>
+  );
+}
+
 function AlbumsPage({ active, tracks }) {
   const [sort, setSort] = useState("plays");
   const data = useMemo(() => computeAlbums(tracks), [tracks]);
@@ -883,19 +907,19 @@ function AlbumsPage({ active, tracks }) {
             <span className="card-meta">≥3 tracks · top 60</span>
           </div>
         </div>
-        <p style={cardDesc}><b>Plays</b> totals every scrobble across the album's tracks; <b>Spread</b> measures how evenly those plays cover the record — a full bar means you played the whole thing, a short one means one or two tracks carried it. High on both is an album you listened to end to end.</p>
+        <p style={cardDesc}>{ALBUM_SORT_DESC[sort]}</p>
         {
           rows.length ? (
             <div className="album-list">
               {rows.map((a, i) => (
                 <div className="album-row" key={a.artist + "|" + a.album}>
                   <span className="album-rank num">{i + 1}</span>
-                  <span className="album-art" style={{ background: `linear-gradient(135deg, hsl(${_albumHue(a.album)} 52% 44%), hsl(${(_albumHue(a.album) + 42) % 360} 50% 28%))` }}>{(a.album || "?").charAt(0).toUpperCase()}</span>
+                  <AlbumArt album={a.album} src={a.art} />
                   <div className="album-meta">
                     <div className="album-name" title={a.album}>{a.album}</div>
                     <div className="album-artist">{a.artist}{a.year ? ` · ${a.year}` : ""} · {a.track_count} tracks</div>
                   </div>
-                  <div className="album-spread" title={`Spread ${Math.round(a.spread * 100)}% — how evenly plays cover the album`}>
+                  <div className="album-spread" title={`Spread ${Math.round(a.spread * 100)}%: how evenly your plays fall across its tracks`}>
                     <div className="album-spread-track"><div className="album-spread-fill" style={{ width: (a.spread * 100) + "%" }}></div></div>
                     <span className="album-spread-val num">{Math.round(a.spread * 100)}%</span>
                   </div>

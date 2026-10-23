@@ -143,6 +143,7 @@ function normalizeTrack(raw, i) {
     artist: raw.artist || "Unknown",
     track: raw.track || "Untitled",
     album: raw.album || "",
+    art: raw.artwork_url || raw.art || null,
     release_year: raw.release_year || null,
     genres: Array.isArray(raw.genres) ? raw.genres : [],
     tags: Array.isArray(raw.lastfm_tags) ? raw.lastfm_tags : (Array.isArray(raw.tags) ? raw.tags : []),

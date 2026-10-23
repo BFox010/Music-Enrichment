@@ -363,3 +363,10 @@ test("parseDropText reads JSONL or a JSON array and throws on a broken array", (
   assert.throws(() => parseDropText('[{"a":1},'));
   assert.deepEqual(parseDropText(""), []);
 });
+
+// #142: the Albums page reads the cover off normalized tracks, so the field
+// has to survive normalization (and /tracks.min.jsonl's projection).
+test("normalizeTrack carries artwork_url through as art", () => {
+  assert.equal(normalizeTrack({ artist: "A", track: "T", artwork_url: "https://x/c.jpg" }, 0).art, "https://x/c.jpg");
+  assert.equal(normalizeTrack({ artist: "A", track: "T" }, 0).art, null);
+});
