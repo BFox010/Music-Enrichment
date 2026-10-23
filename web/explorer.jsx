@@ -141,11 +141,11 @@ function TrackTable({ rows, sort, onSort, onPickArtist, playOf, timeframe }) {
             <tr>
               <th style={{ width: 34 }} className="r">#</th>
               {th("track", "Track")}
-              {th("artist", "Artist")}
+              {th("artist", "Artist", "col-artist")}
               <th>Moods</th>
-              <th>Genres</th>
-              {th("year", "Year", "r")}
-              <th className="r" title="Coverage: Last.fm · MusicBrainz · Discogs · Audio · Apple · Mood">Data</th>
+              <th className="col-wide">Genres</th>
+              {th("year", "Year", "r col-wide")}
+              <th className="r col-wide" title="Coverage: Last.fm · MusicBrainz · Discogs · Audio · Apple · Mood">Data</th>
               {th("plays", "Plays", "r")}
             </tr>
           </thead>
@@ -155,10 +155,11 @@ function TrackTable({ rows, sort, onSort, onPickArtist, playOf, timeframe }) {
                 <td className="td-year r">{i + 1}</td>
                 <td className="td-track">{t.track}
                   {t.mood_source && <> <span className={"msrc " + t.mood_source}>{t.mood_source === "claude_batch" ? "claude" : t.mood_source}</span></>}
+                  <span className="td-sub">{t.artist}</span>
                 </td>
                 {/* The span takes focus so the cell keeps its role. Don't give it an
                     onClick too: the click bubbles to the cell and toggles twice. */}
-                <td className="td-artist" style={{ cursor: "pointer" }} onClick={() => onPickArtist(t.artist)}>
+                <td className="td-artist col-artist" style={{ cursor: "pointer" }} onClick={() => onPickArtist(t.artist)}>
                   <span {...pressable(() => onPickArtist(t.artist), { label: "Filter by " + t.artist })} onClick={undefined}>{t.artist}</span>
                 </td>
                 <td>
@@ -167,9 +168,9 @@ function TrackTable({ rows, sort, onSort, onPickArtist, playOf, timeframe }) {
                     {(!t.moods || t.moods.length === 0) && <span style={{ color: "var(--faint)", fontSize: 11 }}>—</span>}
                   </div>
                 </td>
-                <td className="td-artist" style={{ fontSize: 12 }}>{(t.genres || []).slice(0, 2).join(", ")}</td>
-                <td className="td-year r">{t.release_year || "—"}</td>
-                <td className="r"><CovDots track={t} /></td>
+                <td className="td-artist col-wide" style={{ fontSize: 12 }}>{(t.genres || []).slice(0, 2).join(", ")}</td>
+                <td className="td-year r col-wide">{t.release_year || "—"}</td>
+                <td className="r col-wide"><CovDots track={t} /></td>
                 <td className="td-plays">{pf(t)}</td>
               </tr>
             ))}

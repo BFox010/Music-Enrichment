@@ -42,6 +42,12 @@ function playInWindow(t, tf) {
 /* The active highlight is its own element so it can carry a view-transition-name:
    the browser then tweens that box between items and the marker slides down the
    nav instead of blinking off one row and on to another. */
+const PAGE_IDS = ["overview","trajectory","seasonal","forgotten","map","albums","explorer","genres","audio","constellation","coverage","sync"];
+function pageFromHash() {
+  const id = (location.hash || "").slice(1).split("/")[0];
+  return PAGE_IDS.includes(id) ? id : null;
+}
+
 function NavItem({ id, page, onGo, children }) {
   const active = page === id;
   return (
@@ -62,7 +68,8 @@ function App() {
     return { ...s, byHour: toArr(s.byHour, 24), byDow: toArr(s.byDow, 7), bySeason: s.bySeason || {}, byYear: s.byYear || {}, total: s.total || 0 };
   }, [data]);
 
-  const [page, setPage] = useState("overview");
+  // The hash carries the page so a reload or a bookmark lands where you were.
+  const [page, setPage] = useState(() => pageFromHash() || "overview");
   const [density, setDensity] = useState(() => readPref("ml.density") || "comfortable");
   const [accent, setAccent] = useState(() => readPref("ml.accent") || "#a78bfa");
   // Both motion features are opt-out and remember the choice; the modules own
@@ -236,9 +243,15 @@ function App() {
      back to a plain call where the API is missing or motion is unwanted. */
   const pageRef = useRef(page);
   pageRef.current = page;
+  // On a phone the nav is a sideways strip; a later page's tab would sit off-screen.
+  useEffect(() => {
+    if (!window.matchMedia("(max-width: 768px)").matches) return;
+    document.querySelector(".sidenav-item.active")?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [page]);
   const goPage = useCallback((next) => {
     if (pageRef.current === next) return;
     const apply = () => ReactDOM.flushSync(() => setPage(next));
+    history.replaceState(null, "", "#" + next);
     if (window.MOTION) window.MOTION.viewTransition(apply); else apply();
   }, []);
 
@@ -267,11 +280,7 @@ function App() {
         return;
       }
       const newCount = d.sync?.new ?? 0;
-      const pending = d.pending_exportify ?? 0;
-      const msg = newCount > 0
-        ? `+${newCount} new scrobble${newCount !== 1 ? "s" : ""} · ${pending} track${pending !== 1 ? "s" : ""} awaiting Exportify`
-        : `Up to date · ${pending} track${pending !== 1 ? "s" : ""} awaiting Exportify`;
-      showToast(msg);
+      showToast(newCount > 0 ? `+${newCount} new scrobble${newCount !== 1 ? "s" : ""}` : "Up to date");
       await reloadLiveLibrary();
     } catch (e) {
       showToast("Refresh error: " + e.message);
@@ -568,14 +577,6 @@ function App() {
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" /></svg>
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search artist or track…" aria-label="Search artist or track" />
           </div>
-          <button className="btn" onClick={doRefresh} disabled={refreshing} title="Sync scrobbles + re-run pipeline">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ animation: refreshing ? "spin 1s linear infinite" : "none" }}><path d="M1 4v6h6"/><path d="M23 20v-6h-6"/><path d="M20.49 9A9 9 0 005.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 013.51 15"/></svg>
-            {refreshing ? "Refreshing…" : "Refresh"}
-          </button>
-          <button className="btn" onClick={() => fileRef.current && fileRef.current.click()} title="Load your tracks.jsonl / scrobbles.jsonl">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 3v12m0-12l-4 4m4-4l4 4" /><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" /></svg>
-            Load data
-          </button>
           <input ref={fileRef} type="file" accept=".jsonl,.json" multiple style={{ display: "none" }} onChange={(e) => { handleFiles(e.target.files); e.target.value = ""; }} />
           {/* A framing host opens Tweaks itself; standalone, this is the only way in. */}
           {window.parent === window && (
@@ -598,33 +599,7 @@ function App() {
               Overview
             </NavItem>
 
-            <div className="sidenav-section">Library</div>
-            <NavItem id="genres" page={page} onGo={goPage}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 2v10l6.6 3.8"/></svg>
-              Genre &amp; Moods
-            </NavItem>
-            <NavItem id="albums" page={page} onGo={goPage}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.6"/></svg>
-              Albums
-            </NavItem>
-            <NavItem id="constellation" page={page} onGo={goPage}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="5" cy="5" r="1.5"/><circle cx="19" cy="5" r="1.5"/><circle cx="12" cy="19" r="1.5"/><circle cx="5" cy="19" r="1.5"/><circle cx="19" cy="19" r="1.5"/><line x1="6.5" y1="5" x2="17.5" y2="5"/><line x1="5" y1="6.5" x2="5" y2="17.5"/><line x1="19" y1="6.5" x2="19" y2="17.5"/><line x1="6.5" y1="19" x2="17.5" y2="19"/><line x1="6.5" y1="6.5" x2="17.5" y2="17.5"/></svg>
-              Tag Constellation
-            </NavItem>
-            <NavItem id="audio" page={page} onGo={goPage}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-              Audio Features
-            </NavItem>
-            <NavItem id="coverage" page={page} onGo={goPage}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
-              Coverage
-            </NavItem>
-
             <div className="sidenav-section">Listening</div>
-            <NavItem id="map" page={page} onGo={goPage}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-              Listening Map
-            </NavItem>
             <NavItem id="trajectory" page={page} onGo={goPage}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 18c3-8 7-10 9-5s5 3 9-5"/><path d="M3 12c2-5 5-7 8-4s5 4 10-2"/><path d="M3 6c2-3 4-4 6-2s4 4 12-2"/></svg>
               Trajectory
@@ -637,14 +612,38 @@ function App() {
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 22C6.48 22 2 17.52 2 12S6.48 2 12 2s10 4.48 10 10-4.48 10-10 10z"/><path d="M12 8v4l3 3"/><path d="M8 2.5l-2.5 2.5"/><path d="M16 2.5l2.5 2.5"/></svg>
               Forgotten
             </NavItem>
+            <NavItem id="map" page={page} onGo={goPage}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+              Listening Map
+            </NavItem>
 
-            <div className="sidenav-section">Browse</div>
+            <div className="sidenav-section">Library</div>
+            <NavItem id="albums" page={page} onGo={goPage}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.6"/></svg>
+              Albums
+            </NavItem>
             <NavItem id="explorer" page={page} onGo={goPage}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
               Tracks
             </NavItem>
+            <NavItem id="genres" page={page} onGo={goPage}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 2v10l6.6 3.8"/></svg>
+              Genre &amp; Moods
+            </NavItem>
+            <NavItem id="audio" page={page} onGo={goPage}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+              Audio Features
+            </NavItem>
+            <NavItem id="constellation" page={page} onGo={goPage}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="5" cy="5" r="1.5"/><circle cx="19" cy="5" r="1.5"/><circle cx="12" cy="19" r="1.5"/><circle cx="5" cy="19" r="1.5"/><circle cx="19" cy="19" r="1.5"/><line x1="6.5" y1="5" x2="17.5" y2="5"/><line x1="5" y1="6.5" x2="5" y2="17.5"/><line x1="19" y1="6.5" x2="19" y2="17.5"/><line x1="6.5" y1="19" x2="17.5" y2="19"/><line x1="6.5" y1="6.5" x2="17.5" y2="17.5"/></svg>
+              Tag Constellation
+            </NavItem>
 
             <div className="sidenav-section">Data</div>
+            <NavItem id="coverage" page={page} onGo={goPage}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
+              Coverage
+            </NavItem>
             <NavItem id="sync" page={page} onGo={goPage}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M1 4v6h6"/><path d="M23 20v-6h-6"/><path d="M20.49 9A9 9 0 005.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 013.51 15"/></svg>
               Scrobble Sync
@@ -831,7 +830,7 @@ function App() {
 
         {/* ── PAGE: Scrobble Sync ─────────────────────────────────── */}
         <div style={{ display: page === "sync" ? "" : "none" }}>
-          <ScrobbleSync onSynced={reloadLiveLibrary} refreshVersion={refreshVersion} />
+          <ScrobbleSync onSynced={reloadLiveLibrary} refreshVersion={refreshVersion} onRefresh={doRefresh} refreshing={refreshing} onLoadFiles={() => fileRef.current && fileRef.current.click()} />
         </div>
 
         {/* ── Persistent overlays ─────────────────────────────────── */}
@@ -938,7 +937,7 @@ function LastSync({ lastSync, now }) {
   );
 }
 
-function ScrobbleSync({ onSynced, refreshVersion }) {
+function ScrobbleSync({ onSynced, refreshVersion, onRefresh, refreshing, onLoadFiles }) {
   const [status, setStatus] = useState(null);
   const [syncing, setSyncing] = useState(false);
   const [result, setResult] = useState(null);
@@ -1024,6 +1023,23 @@ function ScrobbleSync({ onSynced, refreshVersion }) {
           </div>
         )}
         {error && <div className="sync-result sync-error">{error}</div>}
+      </div>
+      {/* Occasional maintenance, so it lives here rather than in the app bar (#148). */}
+      <div className="card sync-card">
+        <div className="card-head">
+          <h3 className="card-title">Library</h3>
+        </div>
+        <div className="sync-sub"><b>Refresh</b> syncs Last.fm and re-runs the enrichment pipeline. <b>Load data</b> opens a local tracks.jsonl or scrobbles.jsonl; dropping the file anywhere on the page works too.</div>
+        <div className="sync-actions">
+          <button className="btn" onClick={onRefresh} disabled={refreshing}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ animation: refreshing ? "spin 1s linear infinite" : "none" }}><path d="M1 4v6h6"/><path d="M23 20v-6h-6"/><path d="M20.49 9A9 9 0 005.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 013.51 15"/></svg>
+            {refreshing ? "Refreshing…" : "Refresh"}
+          </button>
+          <button className="btn" onClick={onLoadFiles}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 3v12m0-12l-4 4m4-4l4 4" /><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" /></svg>
+            Load data
+          </button>
+        </div>
       </div>
     </section>
   );

@@ -108,8 +108,6 @@ function ChartLoading({ height = 420 }) {
 }
 
 /* ── shared bits ── */
-// right-aligned cluster for a card-head that also holds a control (seg) + meta
-const cardTools = { display: "flex", alignItems: "center", gap: 14, flexShrink: 0, flexWrap: "wrap", justifyContent: "flex-end" };
 // one-line explainer that sits directly under a card-head
 const cardDesc  = { margin: "0 0 16px", fontSize: 12.5, lineHeight: 1.55, color: "var(--muted-s)", maxWidth: 640 };
 
@@ -189,7 +187,7 @@ function TimelineChart({ active, refreshVersion = 0 }) {
       <div className="card">
         <div className="card-head">
           <h3 className="card-title">Scrobble timeline</h3>
-          <div style={cardTools}>
+          <div className="card-tools">
             <div className="seg" role="group">
               {[["year","By Year"],["month","By Month"]].map(([v,l]) => (
                 <button key={v} aria-pressed={by === v} onClick={() => setBy(v)}>{l}</button>
@@ -369,7 +367,7 @@ function ArtistTrajectory({ active, refreshVersion = 0 }) {
       <div className="card">
         <div className="card-head">
           <h3 className="card-title">Artist trajectory</h3>
-          <div style={cardTools}>
+          <div className="card-tools">
             <div className="seg" role="group">
               {[["lines", "Lines"], ["stream", "Stream"]].map(([v, l]) => (
                 <button key={v} aria-pressed={mode === v} onClick={() => setMode(v)}>{l}</button>
@@ -497,27 +495,42 @@ function ListeningMap({ active, refreshVersion = 0, knownYears = null }) {
     const { year, data } = mapData;
     const c = themeVars();
     const colorScale = ["#191527", "#4c2f95", "#7c4ddb", c.accent];
+    // The calendar starts brighter: its floor is "1 play", which must stand out from an empty day.
+    const calScale = ["#3b2a72", "#5a3bb5", "#7c4ddb", c.accent];
 
-    // Calendar heatmap — one large, legible year
-    if (calChart.current) {
-      calChart.current.resize();
+    // Calendar heatmap — one large, legible year. On a phone 53 week-columns
+    // leave ~5px per day, so narrow cards turn the year on its side: 7 day
+    // columns, weeks running down, square cells (#145).
+    if (calChart.current && calRef.current) {
       const max = data.calendar.length ? Math.max(...data.calendar.map((d) => d[1])) : 1;
+      const width = calRef.current.clientWidth || 600;
+      const vertical = width < 560;
+      const cell = vertical ? Math.min(44, Math.floor((width - 44 - 8) / 7)) : Math.max(8, Math.floor((width - 42 - 18) / 53));
+      const gap = cell >= 24 ? 3 : cell >= 12 ? 2 : 1;
+      const top = vertical ? 28 : 30, legend = 46;
+      const el = calRef.current;
+      if (el.style) el.style.height = (vertical ? top + 54 * cell : top + 7 * cell) + legend + "px"; // test-renderer refs have no style
+      calChart.current.resize();
       calChart.current.setOption({
         backgroundColor: "transparent",
         tooltip: { formatter: (p) => `${p.data[0]} — ${p.data[1]} plays`, backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text } },
-        visualMap: { min: 0, max, type: "continuous", orient: "horizontal", left: "center", bottom: 6,
-          itemWidth: 14, itemHeight: 120, inRange: { color: colorScale }, textStyle: { color: c.muted } },
+        // min 1, not 0: a 1-play day has to read differently from an empty one,
+        // and empty days are not in the series (they take the calendar's colour).
+        visualMap: { min: 1, max: Math.max(max, 2), type: "continuous", orient: "horizontal", left: "center", bottom: 4,
+          itemWidth: 12, itemHeight: 140, text: [`${max} plays`, "1"], textGap: 8,
+          inRange: { color: calScale }, textStyle: { color: c.muted, fontSize: 11 } },
         calendar: [{
-          top: 30, left: 42, right: 18, range: String(year),
-          cellSize: ["auto", 18],
-          itemStyle: { color: "#14141b", borderWidth: 3, borderColor: c.panel, borderRadius: 3 },
+          top, left: vertical ? 44 : 42, right: vertical ? 8 : 18, range: String(year),
+          orient: vertical ? "vertical" : "horizontal",
+          cellSize: [cell, cell],
+          itemStyle: { color: "#14141b", borderWidth: gap, borderColor: c.panel, borderRadius: 3 },
           splitLine: { show: false },
           yearLabel: { show: false },
           dayLabel: { color: c.muted, fontSize: 10, firstDay: 1, nameMap: ["Su","Mo","Tu","We","Th","Fr","Sa"] },
-          monthLabel: { color: c.text2, fontSize: 11, fontWeight: 600 },
+          monthLabel: { color: c.text2, fontSize: 11, fontWeight: 600, ...(vertical ? { position: "start", margin: 6 } : {}) },
         }],
         series: [{ type: "heatmap", coordinateSystem: "calendar", data: data.calendar,
-          itemStyle: { borderRadius: 3, borderWidth: 3, borderColor: c.panel } }],
+          itemStyle: { borderRadius: 3, borderWidth: gap, borderColor: c.panel } }],
       }, true);
     }
 
@@ -553,7 +566,7 @@ function ListeningMap({ active, refreshVersion = 0, knownYears = null }) {
         <div className="card">
           <div className="card-head">
             <h3 className="card-title">Listening calendar</h3>
-            <div style={cardTools}>
+            <div className="card-tools">
               {yearList.length > 1 && (
                 <div className="seg seg-sm" role="group" aria-label="Calendar year">
                   {yearList.map((y) => (
@@ -707,7 +720,7 @@ function AudioFeaturesChart({ active, refreshVersion = 0 }) {
         <div className="card">
           <div className="card-head norule">
             <h3 className="card-title">{fx.label} × {fy.label}</h3>
-            <div style={{ ...cardTools, flexShrink: 1 }}>
+            <div className="card-tools">
               {[["X", xKey, setXKey, yKey], ["Y", yKey, setYKey, xKey]].map(([axisName, value, set, other]) => (
                 <label className="fb-sort af-pick" key={axisName}>
                   <span className="af-pick-label">{axisName}</span>
@@ -861,7 +874,7 @@ function AlbumsPage({ active, tracks }) {
       <div className="card">
         <div className="card-head">
           <h3 className="card-title">Albums you sat with</h3>
-          <div style={cardTools}>
+          <div className="card-tools">
             <div className="seg seg-sm" role="group">
               {[["plays", "Plays"], ["spread", "Spread"], ["tracks", "Tracks"]].map(([v, l]) => (
                 <button key={v} aria-pressed={sort === v} onClick={() => setSort(v)}>{l}</button>
@@ -1073,7 +1086,7 @@ function TagConstellation({ active, refreshVersion = 0 }) {
       <div className="card">
         <div className="card-head">
           <h3 className="card-title">Tag constellation</h3>
-          <div style={cardTools}>
+          <div className="card-tools">
             <div className="seg" role="group">
               {FIELDS.map(([v, l]) => (
                 <button key={v} aria-pressed={field === v} onClick={() => setField(v)}>{l}</button>
@@ -1269,7 +1282,7 @@ function ForgottenFavoritesPage({ active, refreshVersion = 0 }) {
         <div className="card">
           <div className="card-head">
             <h3 className="card-title">Faded from rotation</h3>
-            <div style={{ ...cardTools, flexShrink: 1 }}>
+            <div className="card-tools">
               <label className="fb-sort af-pick">
                 <span className="af-pick-label">Peak ≥</span>
                 <select value={minPeak} onChange={(e) => setMinPeak(+e.target.value)} aria-label="Minimum plays in the peak year">

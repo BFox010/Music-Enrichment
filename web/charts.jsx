@@ -394,7 +394,7 @@ function AudioFeatureExtremes({ tracks, n = 100 }) {
       <div className="card">
         <div className="card-head">
           <h3 className="card-title">Audio-feature extremes</h3>
-          <div style={{ display: "flex", alignItems: "center", gap: 14, flexShrink: 0 }}>
+          <div className="card-tools">
             <div className="seg seg-sm" role="group">
               {AUDIO_FEATURES.map(([k, l]) => (
                 <button key={k} aria-pressed={feat === k} onClick={() => setFeat(k)}>{l}</button>

@@ -61,7 +61,8 @@
    ============================================================ */
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
-html, body { overflow-x: hidden; }
+/* clip, not hidden: hidden on html+body stops iOS panning a pinch-zoomed page (#143). */
+body { overflow-x: clip; }
 body {
   background: var(--bg);
   background-image: var(--bg-grad);
@@ -203,6 +204,8 @@ a { color: inherit; }
   border: 0; cursor: pointer; transition: opacity .15s;
 }
 .sync-card .btn-sync { margin-top: 18px; }
+.sync-card + .sync-card { margin-top: 18px; }
+.sync-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
 .btn-sync:hover { opacity: .88; }
 .btn-sync:disabled { opacity: .45; cursor: default; }
 .btn-sync svg { width: 16px; height: 16px; }
@@ -231,12 +234,16 @@ a { color: inherit; }
              padding: 8px; overflow-x: auto; overflow-y: hidden;
              border-right: 0; border-bottom: var(--card-border); }
   .sidenav { flex-direction: row; padding: 0; gap: 2px; }
-  .sidenav-section { display: none; }
+  /* the strip keeps its grouping as thin dividers between sections (#146) */
+  .sidenav-section { flex: none; width: 1px; padding: 0; margin: 8px 6px; font-size: 0; background: var(--line); }
+  .sidenav-section:first-child { display: none; }
   .sidenav-item { white-space: nowrap; padding: 8px 12px; font-size: 12.5px;
                   border-right: 0; border-bottom: 2px solid transparent; }
   .sidenav-item.active { border-right: 0; border-bottom-color: transparent; }
   .nav-marker { top: auto; left: 0; right: 0; bottom: 0; width: auto; height: 2px; }
-  .main-content { padding: 16px 16px 70px; }
+  /* width: auto margins in the column layout shrink-wrap this to its content, so
+     one wide table widened the whole page (#143). */
+  .main-content { width: 100%; padding: 16px 16px 70px; }
 }
 
 .btn {
@@ -299,6 +306,9 @@ section.block { margin-bottom: 16px; }
 .card-head.norule { border-bottom: 0; padding-bottom: 0; }
 .card-title { font-family: var(--font-display); font-weight: var(--display-weight); letter-spacing: var(--display-spacing); text-transform: var(--display-transform); font-size: 19px; color: var(--text); margin: 0; white-space: nowrap; }
 .card-meta { font-family: var(--font-mono); font-size: 11px; color: var(--muted-s); letter-spacing: .04em; text-transform: uppercase; text-align: right; flex-shrink: 1; }
+/* right-hand cluster of a card-head: a seg control plus its meta. Must be able to
+   shrink, or a long seg row pushes past the card on a phone (#139). */
+.card-tools { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 
 /* ============================================================
    Ranked horizontal bars (top artists / tags)
@@ -519,6 +529,7 @@ table.tracks tbody tr { transition: background .12s; }
 table.tracks tbody tr:hover { background: var(--panel-2); }
 .td-track { font-weight: 600; color: var(--text); }
 .td-artist { color: var(--text-2); }
+.td-sub { display: none; font-weight: 400; font-size: 12px; color: var(--muted-s); margin-top: 2px; }
 .td-year { font-family: var(--font-mono); color: var(--muted-s); font-variant-numeric: tabular-nums; }
 .td-plays { font-family: var(--font-mono); font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; text-align: right; }
 .cellmoods { display: flex; gap: 5px; flex-wrap: wrap; }
@@ -583,6 +594,11 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
   .slicer { gap: 10px; }
   .seg { width: 100%; flex-wrap: wrap; justify-content: stretch; }
   .seg button { flex: 1 1 auto; min-width: max-content; padding: 8px 12px; text-align: center; }
+  /* Genres, Year and Data are the first to go, and the artist moves under the
+     track name, so #, Track, Moods and Plays fit a phone without side-scrolling. */
+  table.tracks .col-wide, table.tracks .col-artist { display: none; }
+  table.tracks .td-sub { display: block; }
+  table.tracks tbody td { padding: 9px 8px; }
 }
 
 /* density (tweak) */
@@ -805,6 +821,7 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
 @media (max-width: 768px) {
   .card-head { flex-wrap: wrap; }
   .card-meta { text-align: left; }
+  .card-tools { width: 100%; justify-content: flex-start; }
   .echart-wrap.tall { min-height: 460px; }
   .drill-cols { grid-template-columns: 1fr; gap: 18px; }
   .afx-grid { grid-template-columns: 1fr; gap: 18px; }
