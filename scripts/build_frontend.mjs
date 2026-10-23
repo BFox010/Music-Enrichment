@@ -23,6 +23,7 @@ const SOURCES = [
   "charts.jsx",
   "explorer.jsx",
   "echarts-charts.jsx",
+  "detail.jsx",
   "dashboard.jsx",
 ];
 const OUT = join(WEB, "app.bundle.js");

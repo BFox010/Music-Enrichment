@@ -149,6 +149,8 @@ function App() {
   useEffect(() => { writePref("ml.timeframe", timeframe); }, [timeframe]);
   const [shuffleSeed, setShuffleSeed] = useState(1);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [detail, setDetail] = useState(null);  // { kind, id, … } for DetailSheet (#140)
+  const closeDetail = useCallback(() => setDetail(null), []);
   const [filters, setFilters] = useState({ genre: "", mood: "", tag: "", decade: "", artist: "", firstFrom: "", firstTo: "" });
   const [drill, setDrill] = useState(() => window.MUSIC_DATA && window.MUSIC_DATA.drill || null);
   const [cube, setCube] = useState(() => window.MUSIC_DATA && window.MUSIC_DATA.cube || null);
@@ -647,10 +649,7 @@ function App() {
           </div>
         </div>
         <div className="appbar-actions">
-          <div className="search">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" /></svg>
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search artist or track…" aria-label="Search artist or track" />
-          </div>
+          <SearchBox value={search} onChange={setSearch} onOpen={setDetail} />
           <input ref={fileRef} type="file" accept=".jsonl,.json" multiple style={{ display: "none" }} onChange={(e) => { handleFiles(e.target.files); e.target.value = ""; }} />
           {/* A framing host opens Tweaks itself; standalone, this is the only way in. */}
           {window.parent === window && (
@@ -806,7 +805,7 @@ function App() {
 
         {/* ── PAGE: Albums ────────────────────────────────────────── */}
         <div style={{ display: page === "albums" ? "" : "none" }}>
-          {AlbumsPage && <AlbumsPage active={page === "albums"} tracks={tracksInWindow} />}
+          {AlbumsPage && <AlbumsPage active={page === "albums"} tracks={tracksInWindow} onOpen={setDetail} />}
         </div>
 
         {/* ── PAGE: Seasonal Favorites ────────────────────────────── */}
@@ -820,7 +819,7 @@ function App() {
 
         {/* ── PAGE: Forgotten Favorites ───────────────────────────── */}
         <div style={{ display: page === "forgotten" ? "" : "none" }}>
-          {ForgottenFavoritesPage && <ForgottenFavoritesPage active={page === "forgotten"} refreshVersion={refreshVersion} />}
+          {ForgottenFavoritesPage && <ForgottenFavoritesPage active={page === "forgotten"} refreshVersion={refreshVersion} onOpen={setDetail} />}
         </div>
 
         {/* ── PAGE: Tag Constellation ─────────────────────────────── */}
@@ -882,7 +881,7 @@ function App() {
                   <span className="card-meta">{nf(sorted.length)} tracks</span>
                 </div>
               </div>
-              <TrackTable rows={sorted} sort={sort} onSort={toggleSort} onPickArtist={(a) => setFilter("artist", a)} playOf={playOf} timeframe={timeframe} />
+              <TrackTable rows={sorted} sort={sort} onSort={toggleSort} onPickArtist={(a) => setFilter("artist", a)} playOf={playOf} timeframe={timeframe} onOpen={setDetail} />
             </div>
           </section>
         </div>
@@ -900,6 +899,7 @@ function App() {
           </div>
         </div>
         <div className={"toast" + (toast ? " show" : "")}>{toast}</div>
+        {detail && <DetailSheet target={detail} onClose={closeDetail} />}
 
         {infoOpen && (
           <div className="modal-scrim" onClick={() => setInfoOpen(false)}>

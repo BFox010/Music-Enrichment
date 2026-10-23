@@ -24,6 +24,7 @@ DISPLAY_COLUMNS: list[str] = [
 # the chart/explorer components). /tracks.min.jsonl projects to this set to shrink
 # the first-paint payload; tracks.jsonl and /api/* still carry every field.
 MIN_TRACK_FIELDS: tuple[str, ...] = (
+    "canonical_track_id",  # opens the track detail view (#140)
     "artist", "track", "album", "release_year",
     "genres", "lastfm_tags", "discogs_styles",
     "mood_tags", "mood_source", "mood_confidence",

@@ -383,3 +383,11 @@ test("windowParam maps each timeframe onto the server's window forms", () => {
   // 2026-W01 starts in the previous calendar year.
   assert.equal(windowParam("week_last"), "2025-12-29:2026-01-04");
 });
+
+// #140: album rows open /api/album-history by an id the server derives the
+// same way (app/metrics.py::_album_id); these are its outputs.
+test("albumId matches the server's album ids", () => {
+  assert.equal(albumId("Tame Impala", "Currents"), "dGFtZSBpbXBhbGEAY3VycmVudHM");
+  assert.equal(albumId(" Beyoncé ", "Été"), "YmV5b25jw6kAw6l0w6k");
+  assert.equal(albumId("", "x"), "");
+});

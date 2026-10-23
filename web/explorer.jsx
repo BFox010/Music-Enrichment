@@ -116,7 +116,7 @@ function CovDots({ track }) {
 }
 
 /* ── Track explorer table ── */
-function TrackTable({ rows, sort, onSort, onPickArtist, playOf, timeframe }) {
+function TrackTable({ rows, sort, onSort, onPickArtist, playOf, timeframe, onOpen }) {
   const [limit, setLimit] = useStateX(60);
   const shown = rows.slice(0, limit);
   const pf = playOf || ((t) => t.play);
@@ -153,7 +153,10 @@ function TrackTable({ rows, sort, onSort, onPickArtist, playOf, timeframe }) {
             {shown.map((t, i) => (
               <tr key={t.i}>
                 <td className="td-year r">{i + 1}</td>
-                <td className="td-track">{t.track}
+                <td className="td-track">
+                  {onOpen && t.cid
+                    ? <span className="linkish" {...pressable(() => onOpen({ kind: "track", id: t.cid, title: t.track, artist: t.artist }), { label: "Open history for " + t.track })}>{t.track}</span>
+                    : t.track}
                   {t.mood_source && <> <span className={"msrc " + t.mood_source}>{t.mood_source === "claude_batch" ? "claude" : t.mood_source}</span></>}
                   <span className="td-sub">{t.artist}</span>
                 </td>

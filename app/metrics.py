@@ -825,6 +825,7 @@ def forgotten_favorites(
             continue  # no usable label in tracks or scrobbles — skip blank row
         result.append(
             {
+                "id": info.get("canonical_track_id"),  # opens the detail view (#140)
                 "artist": artist,
                 "track": track,
                 "release_year": info.get("release_year"),

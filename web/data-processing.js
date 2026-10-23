@@ -118,6 +118,17 @@ function windowParam(tf) {
   return `${mon.toISOString().slice(0, 10)}:${sun.toISOString().slice(0, 10)}`;
 }
 
+/* The id /api/album-history takes: url-safe base64 of "artist\0album", both
+   trimmed and lower-cased, unpadded. Must match app/metrics.py::_album_id. */
+function albumId(artist, album) {
+  const a = String(artist || "").trim().toLowerCase(), b = String(album || "").trim().toLowerCase();
+  if (!a || !b) return "";
+  const bytes = new TextEncoder().encode(a + "\0" + b);
+  let bin = "";
+  for (const x of bytes) bin += String.fromCharCode(x);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
 /* Preferences. localStorage throws when site storage is blocked, and these
    reads run during first render, so an unguarded call blanks the page (#113).
    A failed read means "no preference"; a failed write is dropped. */
@@ -157,6 +168,7 @@ function normalizeTrack(raw, i) {
     artist: raw.artist || "Unknown",
     track: raw.track || "Untitled",
     album: raw.album || "",
+    cid: raw.canonical_track_id || raw.cid || null,
     art: raw.artwork_url || raw.art || null,
     release_year: raw.release_year || null,
     genres: Array.isArray(raw.genres) ? raw.genres : [],

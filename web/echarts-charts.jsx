@@ -892,7 +892,7 @@ function AlbumArt({ album, src }) {
   );
 }
 
-function AlbumsPage({ active, tracks }) {
+function AlbumsPage({ active, tracks, onOpen }) {
   const [sort, setSort] = useState("plays");
   const data = useMemo(() => computeAlbums(tracks), [tracks]);
 
@@ -924,7 +924,8 @@ function AlbumsPage({ active, tracks }) {
           rows.length ? (
             <div className="album-list">
               {rows.map((a, i) => (
-                <div className="album-row" key={a.artist + "|" + a.album}>
+                <div className={"album-row" + (onOpen ? " clickable" : "")} key={a.artist + "|" + a.album}
+                     {...(onOpen ? pressable(() => onOpen({ kind: "album", id: albumId(a.artist, a.album), title: a.album, artist: a.artist }), { label: "Open history for " + a.album }) : {})}>
                   <span className="album-rank num">{i + 1}</span>
                   <AlbumArt album={a.album} src={a.art} />
                   <div className="album-meta">
@@ -1193,7 +1194,7 @@ function ffSilence(days) {
 }
 const ffSpan = (a, b) => (a === b ? String(b) : `${a}–${b}`);
 
-function ForgottenFavoritesPage({ active, refreshVersion = 0 }) {
+function ForgottenFavoritesPage({ active, refreshVersion = 0, onOpen }) {
   const [minPeak, setMinPeak] = useState(5);
   const [recentYears, setRecentYears] = useState(2);
   const [items, setItems] = useState(null);
@@ -1247,7 +1248,9 @@ function ForgottenFavoritesPage({ active, refreshVersion = 0 }) {
           const scoreStr = item.score >= 10 ? Math.round(item.score) + "×" : item.score.toFixed(1) + "×";
           const win     = ffSpan(item.recent_start, item.recent_end);
           return (
-            <div className="ff-row" key={item.artist + "|" + item.track}>
+            <div className={"ff-row" + (onOpen && item.id ? " clickable" : "")} key={item.artist + "|" + item.track}
+                 {...(onOpen && item.id ? pressable(() => onOpen({ kind: "track", id: item.id, title: item.track, artist: item.artist,
+                   recent: { start: item.recent_start, end: item.recent_end } }), { label: "Open history for " + item.track }) : {})}>
               <span className="ff-rank num">{i + 1}</span>
               <div
                 className="ff-art"
