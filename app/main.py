@@ -95,17 +95,17 @@ def api_integrity():
     return metrics.play_count_integrity()
 
 
-@app.get("/api/overview")
-def api_overview():
-    return metrics.overview()
-
-
 # Forms: "all" | "2025" | "2025-03" | "2025-summer" | "2025-03-01:2025-06-30".
 _WINDOW = Query(
     None,
     description='Listening window: "2025", "2025-03", "2025-summer", or "from:to".',
     max_length=32,
 )
+
+
+@app.get("/api/overview")
+def api_overview(window: Optional[str] = _WINDOW):
+    return metrics.overview(window=window)
 
 
 @app.get("/api/genres")
@@ -119,53 +119,56 @@ def api_moods(window: Optional[str] = _WINDOW):
 
 
 @app.get("/api/timeline")
-def api_timeline(by: str = Query("year", pattern="^(year|month)$")):
-    return metrics.timeline(by=by)
+def api_timeline(
+    by: str = Query("year", pattern="^(year|month)$"),
+    window: Optional[str] = _WINDOW,
+):
+    return metrics.timeline(by=by, window=window)
 
 
 @app.get("/api/time-of-day")
-def api_time_of_day(year: Optional[int] = Query(None)):
-    return metrics.time_of_day(year=year)
+def api_time_of_day(year: Optional[int] = Query(None), window: Optional[str] = _WINDOW):
+    return metrics.time_of_day(year=year, window=window)
 
 
 @app.get("/api/albums")
 def api_albums(
     top: int = Query(50, ge=1, le=500),
     min_tracks: int = Query(2, ge=1, le=50),
+    window: Optional[str] = _WINDOW,
 ):
-    return metrics.albums(top=top, min_tracks=min_tracks)
+    return metrics.albums(top=top, min_tracks=min_tracks, window=window)
 
 
 @app.get("/api/artist-trajectory")
-def api_artist_trajectory(top: int = Query(15, ge=1, le=500)):
-    """Monthly play counts for the ``top`` most-played artists.
+def api_artist_trajectory(
+    top: int = Query(15, ge=1, le=500), window: Optional[str] = _WINDOW,
+):
+    """Monthly play counts for the ``top`` artists in the listening window.
 
-    The ceiling is generous on purpose: the picker on the Trajectory page needs
-    the long tail to be reachable, and the response is cheap. Measured 2026-08-29
-    against the committed library: top=300 was ~19 KB gzipped and ~35 ms, against
-    ~3 KB and ~18 ms at the old top=20 — the payload is mostly repeated artist
-    names, so the middleware's gzip does most of the work, and the curve flattens
-    well before the cap because a tail artist contributes one or two rows.
+    The generous ceiling lets the Trajectory picker reach the long tail; top=300
+    measured ~19 KB gzipped and ~35 ms (2026-08-29).
     """
-    return metrics.artist_trajectory(top=top)
+    return metrics.artist_trajectory(top=top, window=window)
 
 
 @app.get("/api/top")
 def api_top(
     dim: str = Query("artists", pattern="^(artists|tracks)$"),
     n: int = Query(20, ge=1, le=100),
+    window: Optional[str] = _WINDOW,
 ):
-    return metrics.top_items(dim=dim, n=n)
+    return metrics.top_items(dim=dim, n=n, window=window)
 
 
 @app.get("/api/audio-features")
-def api_audio_features():
-    return metrics.audio_features()
+def api_audio_features(window: Optional[str] = _WINDOW):
+    return metrics.audio_features(window=window)
 
 
 @app.get("/api/saturation")
-def api_saturation():
-    return metrics.saturation()
+def api_saturation(window: Optional[str] = _WINDOW):
+    return metrics.saturation(window=window)
 
 
 @app.get("/api/tracks")
@@ -196,8 +199,11 @@ def api_forgotten_favorites(
     top: int = Query(30, ge=1, le=200),
     min_peak: int = Query(5, ge=1, le=100),
     recent_years: int = Query(2, ge=1, le=5),
+    window: Optional[str] = _WINDOW,
 ):
-    return metrics.forgotten_favorites(top=top, min_peak=min_peak, recent_years=recent_years)
+    return metrics.forgotten_favorites(
+        top=top, min_peak=min_peak, recent_years=recent_years, window=window,
+    )
 
 
 @app.get("/api/tag-graph")

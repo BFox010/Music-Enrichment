@@ -1,6 +1,6 @@
 {
-  "app/main.py": 5,
-  "app/metrics.py": 5,
+  "app/main.py": 4,
+  "app/metrics.py": 3,
   "app/query.py": 2,
   "pipeline/apply_taste_profile.py": 2,
   "pipeline/check_apple_music.py": 1,
