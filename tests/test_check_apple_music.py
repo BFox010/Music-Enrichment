@@ -339,3 +339,27 @@ class TestCheckRecordsArtwork:
             {"portishead|roads": {"_error": "max_retries"}},
         )
         assert rows["Roads"]["artwork_url"] == deezer["artwork_url"]
+
+
+class TestFreshRowArtworkBackfill:
+    """A row checked before artwork existed is skipped as fresh; its cover comes from the cache."""
+
+    @staticmethod
+    def _fresh(track_id: str) -> dict:
+        return {**ROW, "apple_music_available": True, "apple_music_id": track_id,
+                "apple_music_checked_at": _days_ago(5)}
+
+    _CACHED = {"portishead|roads": {"results": [
+        {"artistName": "Portishead", "trackName": "Roads", "trackId": 999, "artworkUrl100": _ART_100},
+    ]}}
+
+    def test_cover_from_the_cached_match_without_a_request(self, monkeypatch, tmp_path) -> None:
+        stats, rows, session = _run(monkeypatch, tmp_path, [self._fresh("999")], [], cache=self._CACHED)
+        assert session.calls == 0
+        assert rows[0]["artwork_url"] == _ART_300
+        assert rows[0]["artwork_source"] == "itunes_search"
+        assert stats["artwork"] == 1
+
+    def test_no_cover_when_the_match_is_another_track(self, monkeypatch, tmp_path) -> None:
+        _, rows, _ = _run(monkeypatch, tmp_path, [self._fresh("123")], [], cache=self._CACHED)
+        assert "artwork_url" not in rows[0]

@@ -215,6 +215,7 @@ class TestEnrichPersistsIsrc:
                 "flush": lambda self: None,
                 "warn_if_forced": lambda self, n: None,
                 "cache_summary": lambda self: "stub",
+                "cache": {},
             })(),
         )
         monkeypatch.setattr(
@@ -349,6 +350,7 @@ class TestLimitCapsWorkNotOutput:
                 "flush": lambda self: None,
                 "warn_if_forced": lambda self, n: None,
                 "cache_summary": lambda self: "stub",
+                "cache": {},
             })(),
         )
         monkeypatch.setattr(ri, "_resolve_musicbrainz", lambda client, mbid: None)
@@ -466,3 +468,26 @@ class TestEnrichPersistsArtwork:
         )
         assert "artwork_url" not in rows["B"]
         assert "artwork_source" not in rows["B"]
+
+
+class TestCachedDeezerArtwork:
+    """Rows that already had an ISRC skip the resolver; their cover comes from the cache."""
+
+    @staticmethod
+    def _client(isrc: str) -> object:
+        key = f"search:{ri.normalize_artist('Portishead')}|{ri.normalize_track('Roads')}"
+        item = {**_deezer_item(1, "Roads", "Portishead"), "album": _album(_XL_OTHER)}
+        cache = {key: _deezer_search(item), "track:1": {"isrc": isrc, "album": _album(_XL)}}
+        return type("C", (), {"cache": cache})()
+
+    def test_cover_when_the_cached_track_has_the_rows_isrc(self) -> None:
+        client = self._client("GBAAA9400013")
+        assert ri._cached_deezer_artwork(client, "Portishead", "Roads", "GBAAA9400013") == _med(_XL)
+
+    def test_no_cover_from_a_different_recording(self) -> None:
+        client = self._client("USOTHER00001")
+        assert ri._cached_deezer_artwork(client, "Portishead", "Roads", "GBAAA9400013") is None
+
+    def test_no_cover_without_a_cached_search(self) -> None:
+        client = type("C", (), {"cache": {}})()
+        assert ri._cached_deezer_artwork(client, "Portishead", "Roads", "GBAAA9400013") is None

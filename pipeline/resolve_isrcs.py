@@ -225,6 +225,27 @@ def _resolve_deezer(
     return None, None
 
 
+def _cached_deezer_artwork(client: RateLimitedClient, artist: str, track: str, isrc: str) -> str | None:
+    """Cover for a row that already had its ISRC, read from the cache only.
+
+    Rows resolved before artwork existed (or by MusicBrainz, Exportify, Phase B)
+    skip the resolver, so they would never get one. Only a cached Deezer track
+    whose ISRC equals the row's counts, so the cover stays the row's recording.
+    """
+    for label, var_artist, var_track in lookup_variations(artist, track):
+        cache_key = f"search:{normalize_artist(var_artist)}|{normalize_track(var_track)}"
+        if label != "original":
+            cache_key += f"#{label}"
+        match = _best_deezer_match(client.cache.get(cache_key),
+                                   normalize_artist(var_artist), normalize_track(var_track))
+        if not match or not match.get("id"):
+            continue
+        track_response = client.cache.get(f"track:{match['id']}")
+        if _isrc_from_deezer_track(track_response) == isrc:
+            return _artwork_from_deezer(track_response, match)
+    return None
+
+
 def enrich(
     input_path: Path | None = None,
     output_path: Path = TRACKS_WITH_ISRCS_PATH,
@@ -286,6 +307,13 @@ def enrich(
         for track in work:
             if track.get("isrc"):
                 stats["already_had"] += 1
+                if not track.get("artwork_url"):
+                    artwork = _cached_deezer_artwork(
+                        dz_client, track.get("artist", ""), track.get("track", ""), track["isrc"])
+                    if artwork:
+                        track.update({"artwork_url": artwork, "artwork_source": "deezer",
+                                      "artwork_retrieved_at": today})
+                        stats["artwork"] += 1
                 continue
 
             isrc: str | None = None

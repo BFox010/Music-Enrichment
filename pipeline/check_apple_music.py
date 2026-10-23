@@ -186,12 +186,23 @@ def check(
             # Skip if checked recently — unless forced, in which case the
             # freshness gate would swallow the force before the client sees it.
             checked_at = track.get("apple_music_checked_at")
+            cache_key = f"{track['artist_normalized']}|{track['track_normalized']}"
             if force == FORCE_OFF and not _is_stale(checked_at):
                 stats["skipped_fresh"] += 1
+                # A row checked before artwork existed would never get one. The
+                # cached match counts only if it is the trackId the row recorded.
+                if track.get("apple_music_available") and not track.get("artwork_url"):
+                    match = _best_match(client.cache.get(cache_key),
+                                        track["artist_normalized"], track["track_normalized"])
+                    same = match and str(match.get("trackId") or "") == track.get("apple_music_id")
+                    artwork = _artwork_from_itunes(match) if same else None
+                    if artwork:
+                        track.update({"artwork_url": artwork, "artwork_source": "itunes_search",
+                                      "artwork_retrieved_at": today})
+                        stats["artwork"] += 1
                 enriched.append(track)
                 continue
 
-            cache_key = f"{track['artist_normalized']}|{track['track_normalized']}"
             # Build search term — limit to 200 chars per iTunes API guidance
             term = f"{track['artist']} {track['track']}"[:200]
             params = {"term": term, "entity": "song", "country": "us", "limit": 25}
