@@ -118,6 +118,27 @@ def api_moods(window: Optional[str] = _WINDOW):
     return metrics.moods(window=window)
 
 
+@app.get("/api/search")
+def api_search(q: str = Query(""), limit: int = Query(8, ge=1, le=100)):
+    return metrics.search(q=q, limit=limit)
+
+
+@app.get("/api/track-history")
+def api_track_history(id: str = Query(...), window: Optional[str] = _WINDOW):
+    result = metrics.track_history(id=id, window=window)
+    if result is None:
+        raise HTTPException(status_code=404, detail="unknown track id")
+    return result
+
+
+@app.get("/api/album-history")
+def api_album_history(id: str = Query(...), window: Optional[str] = _WINDOW):
+    result = metrics.album_history(id=id, window=window)
+    if result is None:
+        raise HTTPException(status_code=404, detail="unknown album id")
+    return result
+
+
 @app.get("/api/timeline")
 def api_timeline(
     by: str = Query("year", pattern="^(year|month)$"),
