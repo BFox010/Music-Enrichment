@@ -395,7 +395,7 @@ function ArtistTrajectory({ active, refreshVersion = 0, win = "" }) {
             <span className="card-meta">monthly plays · {artists.length} artists</span>
           </div>
         </div>
-        <p style={cardDesc}>Compare how your listening shifted month to month. <b>Lines</b> plot plays per month per artist; <b>Stream</b> stacks them into a flowing river. Filter by name, or <b>Shuffle</b> for a random handful from the tail.</p>
+        <p style={cardDesc}><b>Lines</b>: plays per month per artist. <b>Stream</b>: the same, stacked.</p>
         <div className="artist-picker">
           <div className="ap-search">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" /></svg>
@@ -443,7 +443,7 @@ function TrajectoryPage({ active, refreshVersion = 0, win = "" }) {
     <div>
       <div className="page-intro">
         <h2 className="page-title">Trajectory</h2>
-        <p className="page-lede">How your listening moved over time — the whole history at a glance, or month by month for the artists you choose.</p>
+        <p className="page-lede">How your listening moved over time.</p>
       </div>
       <div className="slicer">
         <span className="slicer-label">View</span>
@@ -766,7 +766,7 @@ function AudioFeaturesChart({ active, refreshVersion = 0, win = "" }) {
               <span className="card-meta">bubble = play count</span>
             </div>
           </div>
-          <p style={cardDesc}>Each bubble is a track, placed by the two features you pick — bigger bubbles are the ones you play most. Tracks missing either feature are left out.</p>
+          <p style={cardDesc}>One bubble per track; bigger = more plays.</p>
           {loading && <ChartLoading />}
           {!loading && !points.length && <div className="empty">No tracks with both features</div>}
           <div ref={scRef} className="echart-wrap" role="img" aria-label={`Tracks plotted by ${fx.label.toLowerCase()} against ${fy.label.toLowerCase()}`} style={{ display: loading || !points.length ? "none" : "block" }} />
@@ -842,7 +842,7 @@ function SaturationChart({ active, refreshVersion = 0 }) {
         <h3 className="card-title">Rotation tiers</h3>
         <span className="card-meta">tracks by the tier you assigned their artist</span>
       </div>
-      <p style={cardDesc}>Your own rotation judgement, from <code>taste_profile.md</code> — not a data-quality measure. <b>Tier 1</b> = heavy rotation · <b>Tier 2</b> = moderate · <b>Tier 3</b> = special-context only · <b>Unranked</b> = artist not tiered. Tiers were written to stop generated playlists over-using favourite artists; here they simply show how much of your library you have opinions about.</p>
+      <p style={cardDesc}>From <code>taste_profile.md</code>. <b>1</b> heavy rotation · <b>2</b> moderate · <b>3</b> special-context · <b>Unranked</b> not tiered.</p>
       <div className="echart-wrap" ref={elRef} role="img" aria-label="Tracks per rotation tier" style={{ display: loading ? "none" : "block", height: 320 }} />
       {loading && <ChartLoading height={320} />}
     </div>
@@ -1140,7 +1140,7 @@ function TagConstellation({ active, refreshVersion = 0, win = "" }) {
             <span className="card-meta">force graph</span>
           </div>
         </div>
-        <p style={cardDesc}>Each node is a tag, sized by how many tracks carry it; links connect tags that share tracks. Drag nodes to untangle, scroll to zoom.</p>
+        <p style={cardDesc}>Bigger = more tracks. Links = shared tracks.</p>
         <div className="echart-wrap tall" ref={elRef} style={{ display: loading || !graph?.nodes?.length ? "none" : "block" }} />
         {loading && <ChartLoading height={560} />}
         {!loading && !graph?.nodes?.length && <div className="empty">No connected tags in this timeframe</div>}
@@ -1160,7 +1160,7 @@ function FfSparkline({ sparkline, peakYear, recentStart, recentEnd }) {
   for (let y = first; y <= last; y++) series.push([y, byYear.get(y) || 0]);
   const W = 120, H = 38, GAP = 2;
   const n = series.length;
-  const bw = Math.max(3, Math.floor((W - GAP * (n - 1)) / n));
+  const bw = Math.max(3, Math.min(12, Math.floor((W - GAP * (n - 1)) / n))); // capped: a short history would draw slabs
   const totalW = n * bw + (n - 1) * GAP;
   const max = Math.max(...series.map(([, v]) => v), 1);
 
@@ -1195,7 +1195,6 @@ const FF_PEAK_OPTS = [3, 5, 10, 20];   // server accepts 1..100
 const FF_WINDOW_OPTS = [1, 2, 3, 5];   // server accepts 1..5
 const FF_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const ffDay = (iso) => `${+iso.slice(8, 10)} ${FF_MON[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}`;
-const ffMonth = (iso) => `${FF_MON[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}`;
 function ffSilence(days) {
   if (days < 45) return `${days} day${days === 1 ? "" : "s"}`;
   if (days < 365) return `${Math.round(days / 30.44)} mo`;
@@ -1233,9 +1232,9 @@ function ForgottenFavoritesPage({ active, refreshVersion = 0, onOpen }) {
   const window_ = head ? ffSpan(head.recent_start, head.recent_end)
                        : `the last ${recentYears === 1 ? "calendar year" : recentYears + " calendar years"} of your data`;
   const asOf    = head && head.as_of ? ffDay(head.as_of) : null;
-  const meta    = !items || loading ? "by fade"
-                : items.length >= FF_TOP ? `by fade · top ${FF_TOP}`
-                : `by fade · ${items.length} ${items.length === 1 ? "qualifies" : "qualify"}`;
+  const meta    = !items || loading ? "biggest drop first"
+                : items.length >= FF_TOP ? `biggest drop first · top ${FF_TOP}`
+                : `biggest drop first · ${items.length}`;
   const visible = (items || []).slice(0, shown);
 
   let body;
@@ -1244,40 +1243,28 @@ function ForgottenFavoritesPage({ active, refreshVersion = 0, onOpen }) {
   else if (!items) body = null;
   else if (!items.length) body = (
     <div className="empty">
-      <div className="big">Nothing qualifies at these settings</div>
-      <div>No track had a year of {minPeak}+ plays before {window_} and then fell to under half that within it. Lower the peak or shorten the window to widen the net. With no scrobble history loaded, nothing can qualify.</div>
+      <div className="big">Nothing at these settings</div>
+      <div>Lower the peak or shorten the window.</div>
     </div>
   );
   else body = (
     <>
       <div className="ff-list">
         {visible.map((item, i) => {
-          const hue     = ((item.artist.charCodeAt(0) || 50) * 37 + (item.track.charCodeAt(0) || 50) * 13) % 360;
-          const initial = (item.artist || "?").slice(0, 2).toUpperCase();
-          const scoreStr = item.score >= 10 ? Math.round(item.score) + "×" : item.score.toFixed(1) + "×";
-          const win     = ffSpan(item.recent_start, item.recent_end);
+          const win = ffSpan(item.recent_start, item.recent_end);
           return (
             <div className={"ff-row" + (onOpen && item.id ? " clickable" : "")} key={item.artist + "|" + item.track}
                  {...(onOpen && item.id ? pressable(() => onOpen({ kind: "track", id: item.id, title: item.track, artist: item.artist,
-                   recent: { start: item.recent_start, end: item.recent_end } }), { label: "Open history for " + item.track }) : {})}>
+                   artwork: item.artwork_url, recent: { start: item.recent_start, end: item.recent_end } }), { label: "Open history for " + item.track }) : {})}>
               <span className="ff-rank num">{i + 1}</span>
-              <div
-                className="ff-art"
-                style={{ background: `linear-gradient(135deg, oklch(0.38 0.14 ${hue}), oklch(0.24 0.08 ${(hue + 55) % 360}))` }}
-              >
-                <span>{initial}</span>
-              </div>
+              <AlbumArt album={item.track} src={item.artwork_url} size={42} />
               <div className="ff-info">
                 <div className="ff-track">{item.track}</div>
                 <div className="ff-artist">{item.artist}</div>
                 <div className="ff-tags">
-                  <span className="ff-badge">Peak {item.peak_year} · {item.peak_plays} plays</span>
-                  <span className="ff-badge ff-badge-muted" title={item.last_played ? ffDay(item.last_played) : undefined}>
-                    Last played {item.last_played ? ffMonth(item.last_played) : item.last_heard}
-                  </span>
                   {item.silence_days != null && (
-                    <span className="ff-badge ff-badge-muted" title={`From the last play to your latest scrobble${asOf ? ` (${asOf})` : ""}`}>
-                      Silent {ffSilence(item.silence_days)}
+                    <span className="ff-badge ff-badge-muted" title={item.last_played ? "Last played " + ffDay(item.last_played) : undefined}>
+                      {ffSilence(item.silence_days)} ago
                     </span>
                   )}
                   {item.genres.slice(0, 1).map((g) => <span className="ff-tag" key={g}>{g}</span>)}
@@ -1287,14 +1274,15 @@ function ForgottenFavoritesPage({ active, refreshVersion = 0, onOpen }) {
               <div className="ff-spark-wrap">
                 <FfSparkline sparkline={item.sparkline} peakYear={item.peak_year}
                   recentStart={item.recent_start} recentEnd={item.recent_end} />
-                <div className="ff-spark-legend">
-                  <span className="num">{item.peak_plays} at peak</span>
-                  <span className="num">{item.recent_plays} in {win}</span>
-                </div>
               </div>
-              <div className="ff-score" title={`${item.peak_plays} plays in ${item.peak_year} ÷ ${Math.max(item.recent_plays, 1)} in ${win}`}>
-                <span className="ff-score-val num">{scoreStr}</span>
-                <span className="ff-score-lab">fade</span>
+              {/* Then -> now is the fade itself; rows sort by their ratio. */}
+              <div className="ff-drop" title={`${item.peak_plays} plays in ${item.peak_year}, ${item.recent_plays} in ${win}`}>
+                <span className="ff-drop-nums num">
+                  <span className="ff-then">{item.peak_plays}</span>
+                  <span className="ff-arrow" aria-label="down to">→</span>
+                  <span className="ff-now">{item.recent_plays}</span>
+                </span>
+                <span className="ff-drop-lab num"><span>{item.peak_year}</span><span>now</span></span>
               </div>
             </div>
           );
@@ -1308,7 +1296,7 @@ function ForgottenFavoritesPage({ active, refreshVersion = 0, onOpen }) {
       )}
       {items.length < 10 && (
         <div className="tablefoot">
-          <span>Only {items.length} {items.length === 1 ? "track clears" : "tracks clear"} these thresholds. Lower the peak or shorten the window to see more.</span>
+          <span>Lower the peak or shorten the window to see more.</span>
         </div>
       )}
     </>
@@ -1318,13 +1306,7 @@ function ForgottenFavoritesPage({ active, refreshVersion = 0, onOpen }) {
     <div>
       <div className="page-intro">
         <h2 className="page-title">Forgotten favorites</h2>
-        <p className="page-lede">
-          Tracks you once played heavily and have since set aside. A track qualifies when its best
-          calendar year had at least <b>{minPeak} plays</b>, that year came before the recent
-          window ({window_}), and it played at least <b>twice</b> as often that year as in the whole
-          window. Not a list of tracks you went off: one you still play now and then can qualify,
-          as long as it has fallen well below its own high.
-        </p>
+        <p className="page-lede">Tracks you played a lot once and rarely play now.</p>
       </div>
       <section className="block">
         <div className="card">
@@ -1346,15 +1328,10 @@ function ForgottenFavoritesPage({ active, refreshVersion = 0, onOpen }) {
               <span className="card-meta">{meta}</span>
             </div>
           </div>
-          <p style={cardDesc}>
-            <b>Fade</b> = plays in the peak year ÷ plays in the window, where a silent window counts
-            as one play, so fade then equals the peak. Sorted by fade, ties by peak plays. The window
-            is whole calendar years counted back from your latest scrobble{asOf ? ` (${asOf})` : ""},
-            not from today, so its last year is usually partial. <b>Silent</b> is the gap from a
-            track's last play to that same date. In each sparkline
-            the <span style={{ color: "var(--accent)", fontWeight: 600 }}>accent bar</span> is the
-            peak year and the dimmed bars are the window or years with no plays.
-          </p>
+          <div className="ff-key" title={`Now = ${window_}${asOf ? `, through ${asOf}` : ""}`}>
+            <span><i className="ff-key-peak" />peak year</span>
+            <span><i className="ff-key-now" />now ({recentYears === 1 ? "last year" : `last ${recentYears} years`})</span>
+          </div>
           {body}
         </div>
       </section>
@@ -1541,7 +1518,7 @@ function SeasonalPage({ active, refreshVersion = 0, onOpen }) {
         <section className="block">
           <div className="card">
             <div className="card-head norule"><h3 className="card-title">What makes it {name.toLowerCase()}</h3></div>
-            <p style={cardDesc}>Played more now than the rest of the year: ×2 means twice its usual share. Ten plays or more.</p>
+            <p style={cardDesc}>Share vs. the rest of the year (×2 = double). 10+ plays.</p>
             <div className="season-defining">
               {[["genres", "Genres"], ["moods", "Moods"], ["artists", "Artists"]].map(([k, l]) => (
                 <div key={k}>

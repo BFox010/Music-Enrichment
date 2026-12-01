@@ -788,6 +788,7 @@ def forgotten_favorites(
 
     # Historical credits must join the current track or their yearly peaks split.
     index = _track_index(snap)
+    covers = _album_covers(snap)
     yearly: dict[str, Counter] = defaultdict(Counter)
     last_stamp: dict[str, str] = {}
     scrobble_labels: dict[str, dict] = {}
@@ -847,6 +848,7 @@ def forgotten_favorites(
                 "id": info.get("canonical_track_id"),  # opens the detail view (#140)
                 "artist": artist,
                 "track": track,
+                "artwork_url": info.get("artwork_url") or covers.get(_album_id(info)),
                 "release_year": info.get("release_year"),
                 "genres": (info.get("genres") or [])[:2],
                 "moods": (info.get("mood_tags") or [])[:2],
@@ -867,6 +869,16 @@ def forgotten_favorites(
 
     result.sort(key=lambda x: (-x["score"], -x["peak_plays"]))
     return result[:top]
+
+
+def _album_covers(snapshot: Snapshot) -> dict[str, str]:
+    """Album id -> first cover among its tracks, for rows whose own track has none."""
+    covers: dict[str, str] = {}
+    for t in snapshot.tracks:
+        aid = _album_id(t)
+        if aid and t.get("artwork_url"):
+            covers.setdefault(aid, t["artwork_url"])
+    return covers
 
 
 def tag_graph(

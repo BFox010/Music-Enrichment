@@ -77,20 +77,24 @@ test("threshold changes and Refresh each refetch; a plain re-render does not", a
   await TestRenderer.act(async () => r.unmount());
 });
 
-test("each row shows its evidence and the rule names the real window", async () => {
-  const { Page } = makeRealm([ROW]);
+test("each row shows peak -> now, the silence, and a cover", async () => {
+  const { Page } = makeRealm([{ ...ROW, artwork_url: "https://img/roads.jpg" }]);
   const r = await mount(Page, { active: true, refreshVersion: 0 });
   const t = text(r);
-  for (const s of ["Peak 2016 · 7 plays", "Mar 2017", "Silent ", "3.3 yr", "2019–2020", "30 Jun 2020", "1 qualifies"]) {
+  for (const s of ["7", "→", "0", "2016", "now", "3.3 yr ago", "peak year", "last 2 years", "· 1"]) {
     assert.ok(t.includes(s), `missing ${JSON.stringify(s)}`);
   }
+  // The exact window and as-of date stay one hover away, not in the copy.
+  const key = r.root.find((n) => n.props && n.props.className === "ff-key");
+  assert.ok(key.props.title.includes("2019–2020") && key.props.title.includes("30 Jun 2020"), key.props.title);
+  assert.equal(r.root.findByType("img").props.src, "https://img/roads.jpg");
   await TestRenderer.act(async () => r.unmount());
 });
 
 test("nothing qualifying explains itself and keeps the controls", async () => {
   const { Page } = makeRealm([]);
   const r = await mount(Page, { active: true, refreshVersion: 0 });
-  assert.ok(text(r).includes("Nothing qualifies at these settings"));
+  assert.ok(text(r).includes("Nothing at these settings"));
   assert.equal(r.root.findAllByType("select").length, 2);
   await TestRenderer.act(async () => r.unmount());
 });

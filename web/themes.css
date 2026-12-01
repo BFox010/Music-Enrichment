@@ -873,7 +873,8 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
 .ff-list { display: flex; flex-direction: column; }
 .ff-row {
   display: grid;
-  grid-template-columns: 28px 46px 1fr 140px 64px;
+  grid-template-columns: 28px 42px 1fr 140px 76px;
+  grid-template-areas: "rank art info spark drop";
   align-items: center;
   gap: 14px; padding: 10px 6px;
   border-bottom: 1px solid var(--line-soft);
@@ -883,14 +884,6 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
 .ff-row:hover { background: var(--panel-2); border-radius: var(--radius-sm); }
 
 .ff-rank { font-family: var(--font-mono); font-size: 11px; color: var(--faint); text-align: right; font-weight: 600; }
-
-.ff-art {
-  width: 46px; height: 46px; border-radius: 9px;
-  display: grid; place-items: center; flex-shrink: 0;
-  font-family: var(--font-display); font-weight: 700; font-size: 15px;
-  color: rgba(255,255,255,.88); text-shadow: 0 1px 4px rgba(0,0,0,.5);
-  box-shadow: 0 4px 14px -6px rgba(0,0,0,.7);
-}
 
 .ff-info { min-width: 0; }
 .ff-track { font-size: 14px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
@@ -929,28 +922,34 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
   border-color: color-mix(in oklab, var(--mood, var(--line-soft)) 38%, var(--line-soft));
 }
 
-.ff-spark-wrap { display: flex; flex-direction: column; gap: 6px; }
-.ff-spark-legend { display: flex; gap: 10px; }
-.ff-spark-legend span { font-family: var(--font-mono); font-size: 9.5px; color: var(--faint); }
-.ff-spark-legend span:first-child { color: color-mix(in oklab, var(--accent) 65%, var(--muted-s)); }
+.ff-rank { grid-area: rank; }
+.ff-row > .album-art { grid-area: art; }
+.ff-info { grid-area: info; }
+.ff-spark-wrap { grid-area: spark; display: flex; }
 
-.ff-score { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
-.ff-score-val {
-  font-family: var(--font-display); font-weight: 700; font-size: 22px;
-  background: linear-gradient(135deg, var(--accent), color-mix(in oklab, var(--accent) 55%, var(--bad)));
-  -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
-  letter-spacing: -.02em; line-height: 1;
-}
-.ff-score-lab { font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted-s); font-weight: 600; }
+/* Then -> now: peak-year plays in accent, recent plays dimmed, labels under each. */
+.ff-drop { grid-area: drop; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.ff-drop-nums { display: flex; align-items: baseline; gap: 5px; font-family: var(--font-display); font-weight: 700; line-height: 1; }
+.ff-then { font-size: 22px; color: var(--accent); }
+.ff-arrow { font-size: 13px; color: var(--faint); }
+.ff-now { font-size: 16px; color: var(--muted-s); }
+.ff-drop-lab { display: flex; gap: 14px; font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .06em; color: var(--faint); }
+
+/* One-line key matching the sparkline colours. */
+.ff-key { display: flex; gap: 16px; margin: 0 0 12px; font-size: 11.5px; color: var(--muted-s); }
+.ff-key span { display: inline-flex; align-items: center; gap: 6px; }
+.ff-key i { display: inline-block; width: 8px; height: 12px; border-radius: 2px; }
+.ff-key-peak { background: var(--accent); }
+.ff-key-now { background: var(--faint-line); opacity: .5; }
 
 /* forgotten favorites responsive */
 @media (max-width: 1100px) {
-  .ff-row { grid-template-columns: 26px 42px 1fr 120px 56px; gap: 10px; }
+  .ff-row { grid-template-columns: 26px 42px 1fr 120px 70px; gap: 10px; }
 }
 @media (max-width: 768px) {
-  .ff-row { grid-template-columns: 22px 36px 1fr auto; gap: 10px; }
-  .ff-spark-wrap { display: none; }
-  .ff-score-val { font-size: 18px; }
+  /* The sparkline moves under the track info instead of disappearing. */
+  .ff-row { grid-template-columns: 22px 42px 1fr auto; grid-template-areas: "rank art info drop" ". . spark spark"; gap: 6px 10px; }
+  .ff-then { font-size: 19px; }
 }
 
 /* ============================================================
