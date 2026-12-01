@@ -42,6 +42,76 @@ function playInWindow(t, tf) {
 /* The active highlight is its own element so it can carry a view-transition-name:
    the browser then tweens that box between items and the marker slides down the
    nav instead of blinking off one row and on to another. */
+const PAGE_IDS = ["overview","trajectory","seasonal","forgotten","map","albums","explorer","genres","audio","constellation","coverage","sync"];
+function pageFromHash() {
+  const id = (location.hash || "").slice(1).split("/")[0];
+  return PAGE_IDS.includes(id) ? id : null;
+}
+
+/* Pages that can't follow the shared timeframe say why instead of showing all
+   time under a "This month" label (#59). */
+const TF_IGNORED = {
+  coverage: "Whole library",
+  seasonal: "Full history",
+  forgotten: "Full history",
+};
+
+/* One timeframe for every page (#59): set it anywhere and it follows you until
+   you change it. Desktop gets the chip row on each page. A phone keeps the row
+   on Overview and elsewhere gets a floating chip that opens it as a sheet. */
+function TimeframeSlicer({ timeframe, onChange, page }) {
+  const [open, setOpen] = useState(false);
+  const label = (TIMEFRAMES.find((t) => t[0] === timeframe) || TIMEFRAMES[0])[1];
+  const ignored = TF_IGNORED[page];
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e) => { if (e.key === "Escape") setOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+  const seg = (
+    <div className="seg" role="group" aria-label="Timeframe">
+      {TIMEFRAMES.map(([id, l]) => (
+        <button key={id} aria-pressed={timeframe === id} onClick={() => { onChange(id); setOpen(false); }}>{l}</button>
+      ))}
+    </div>
+  );
+  const note = (
+    <span className="slicer-note">
+      {ignored
+        ? ignored
+        : timeframe === "all"
+          ? "All recorded scrobbles"
+          : <>Plays in <b>{label.toLowerCase()}</b>{ANCHOR.stale ? <> ({anchorPeriodKey(timeframe)})</> : null}</>}
+      {!ignored && ANCHOR.stale && ANCHOR.dataEnd ? <> · data through <b>{ANCHOR.dataEnd}</b></> : null}
+    </span>
+  );
+  return (
+    <>
+      <div className={"slicer slicer-full" + (page === "overview" ? " keep" : "")}>
+        <span className="slicer-label">Timeframe</span>
+        {seg}
+        {note}
+      </div>
+      {page !== "overview" && (
+        <button className={"tf-chip" + (ignored ? " ignored" : "")} onClick={() => setOpen(true)} aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          {label} <span aria-hidden="true">▾</span>
+        </button>
+      )}
+      {open && (
+        <div className="sheet-scrim" onClick={() => setOpen(false)}>
+          <div className="sheet" role="dialog" aria-modal="true" aria-label="Timeframe" onClick={(e) => e.stopPropagation()}>
+            <span className="slicer-label">Timeframe</span>
+            {seg}
+            {note}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 function NavItem({ id, page, onGo, children }) {
   const active = page === id;
   return (
@@ -62,7 +132,8 @@ function App() {
     return { ...s, byHour: toArr(s.byHour, 24), byDow: toArr(s.byDow, 7), bySeason: s.bySeason || {}, byYear: s.byYear || {}, total: s.total || 0 };
   }, [data]);
 
-  const [page, setPage] = useState("overview");
+  // The hash carries the page so a reload or a bookmark lands where you were.
+  const [page, setPage] = useState(() => pageFromHash() || "overview");
   const [density, setDensity] = useState(() => readPref("ml.density") || "comfortable");
   const [accent, setAccent] = useState(() => readPref("ml.accent") || "#a78bfa");
   // Both motion features are opt-out and remember the choice; the modules own
@@ -71,11 +142,16 @@ function App() {
   const [pointerFx, setPointerFx] = useState(() => readPref("ml.pointerfx") !== "off");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState("plays");
-  const [timeframe, setTimeframe] = useState("all");
+  const [timeframe, setTimeframe] = useState(() => {
+    const v = readPref("ml.timeframe");
+    return TIMEFRAMES.some((t) => t[0] === v) ? v : "all";
+  });
+  useEffect(() => { writePref("ml.timeframe", timeframe); }, [timeframe]);
   const [shuffleSeed, setShuffleSeed] = useState(1);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [detail, setDetail] = useState(null);  // { kind, id, … } for DetailSheet (#140)
+  const closeDetail = useCallback(() => setDetail(null), []);
   const [filters, setFilters] = useState({ genre: "", mood: "", tag: "", decade: "", artist: "", firstFrom: "", firstTo: "" });
-  const [drill, setDrill] = useState(() => window.MUSIC_DATA && window.MUSIC_DATA.drill || null);
   const [cube, setCube] = useState(() => window.MUSIC_DATA && window.MUSIC_DATA.cube || null);
   // Overview cross-filter. Each dimension is independent, so "Tuesdays at 9am
   // in summer" is expressible; null means that dimension is unconstrained.
@@ -96,6 +172,9 @@ function App() {
   // every API-backed page drops its cached response and re-fetches (#112).
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [isLoadingLive, setIsLoadingLive] = useState(true);
+  const [isLiveLibrary, setIsLiveLibrary] = useState(false);
+  const { syncStatus, syncNow, fetchSyncStatus } = useSyncStatus(refreshVersion);
+  const syncedAt = lastSyncDate(syncStatus?.last_sync);
   const fileRef = useRef(null);
   const dragDepth = useRef(0);
 
@@ -111,7 +190,7 @@ function App() {
 
      `input` is {tracksText, scrobblesText} (raw JSONL, parsed in the worker)
      or {trRows, scRows} (pre-parsed rows from a drop, which may be a plain
-     JSON array). Resolves to {nt, ns, drill, cube}, or null when a newer
+     JSON array). Resolves to {nt, ns, cube}, or null when a newer
      load claimed the generation first. */
   const runProcessLibrary = useCallback((input) => {
     const myGen = ++loadGenRef.current;
@@ -135,7 +214,7 @@ function App() {
         const m = e.data || {};
         if (m.ok) {
           adoptAnchor(m.anchor);
-          resolve({ nt: m.nt, ns: m.ns, drill: m.drill, cube: m.cube });
+          resolve({ nt: m.nt, ns: m.ns, cube: m.cube });
         }
         else runSync();
       };
@@ -144,15 +223,11 @@ function App() {
     });
   }, []);
 
-  /* One path for every load's result (live fetch, refresh, file drop); see
-     loadedState() in data-processing.js for why a partial load clears the
-     drill and cube. Returns false when the load produced nothing. */
-  const applyLoad = useCallback((result) => {
+  const applyLoad = useCallback((result, live = false) => {
     if (!result || (!result.nt && !result.ns)) return false;
     setData((d) => loadedState(d, result).data);
-    const views = loadedState({ meta: {} }, result);
-    setDrill(views.drill);
-    setCube(views.cube);
+    setCube(result.cube || null);
+    if (!live || result.nt) setIsLiveLibrary(live);
     return true;
   }, []);
 
@@ -236,10 +311,26 @@ function App() {
      back to a plain call where the API is missing or motion is unwanted. */
   const pageRef = useRef(page);
   pageRef.current = page;
+  // On a phone the nav is a sideways strip; a later page's tab would sit off-screen.
+  useEffect(() => {
+    if (!window.matchMedia("(max-width: 768px)").matches) return;
+    document.querySelector(".sidenav-item.active")?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [page]);
   const goPage = useCallback((next) => {
     if (pageRef.current === next) return;
     const apply = () => ReactDOM.flushSync(() => setPage(next));
+    // push, not replace: Back (and iOS swipe-back) steps through pages instead of leaving the app.
+    history.pushState(null, "", "#" + next);
     if (window.MOTION) window.MOTION.viewTransition(apply); else apply();
+  }, []);
+  useEffect(() => {
+    const onPop = () => { const id = pageFromHash() || "overview"; if (id !== pageRef.current) setPage(id); };
+    window.addEventListener("popstate", onPop);
+    window.addEventListener("hashchange", onPop);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      window.removeEventListener("hashchange", onPop);
+    };
   }, []);
 
   /* Re-reads the live library after the server's data changed. Shared by
@@ -252,7 +343,7 @@ function App() {
       ]);
       const tracksText = tr.status === "fulfilled" ? tr.value : null;
       const scrobblesText = sc.status === "fulfilled" ? sc.value : null;
-      applyLoad(await runProcessLibrary({ tracksText, scrobblesText }));
+      applyLoad(await runProcessLibrary({ tracksText, scrobblesText }), true);
     } catch (e) { /* live fetch optional */ }
     setRefreshVersion((v) => v + 1);
   }, [runProcessLibrary, applyLoad]);
@@ -267,11 +358,7 @@ function App() {
         return;
       }
       const newCount = d.sync?.new ?? 0;
-      const pending = d.pending_exportify ?? 0;
-      const msg = newCount > 0
-        ? `+${newCount} new scrobble${newCount !== 1 ? "s" : ""} · ${pending} track${pending !== 1 ? "s" : ""} awaiting Exportify`
-        : `Up to date · ${pending} track${pending !== 1 ? "s" : ""} awaiting Exportify`;
-      showToast(msg);
+      showToast(newCount > 0 ? `+${newCount} new scrobble${newCount !== 1 ? "s" : ""}` : "Up to date");
       await reloadLiveLibrary();
     } catch (e) {
       showToast("Refresh error: " + e.message);
@@ -328,7 +415,7 @@ function App() {
 
         const result = await runProcessLibrary({ tracksText, scrobblesText });
         if (cancelled) return;
-        if (applyLoad(result)) showToast("Loaded your live library from the repo");
+        if (applyLoad(result, true)) showToast("Loaded your live library from the repo");
         setIsLoadingLive(false);
       } catch (e) { if (!cancelled) setIsLoadingLive(false); /* sample stays */ }
     })();
@@ -356,6 +443,8 @@ function App() {
 
   /* windowed play count for the active timeframe */
   const playOf = useCallback((t) => playInWindow(t, timeframe), [timeframe]);
+  const isInWindow = useCallback((t) => timeframe === "all" || playOf(t) > 0, [timeframe, playOf]);
+  const win = windowParam(timeframe);
 
   /* Computed from the WHOLE library, so colors survive filtering and selection. */
   const genreColorMap = useMemo(() => {
@@ -558,24 +647,14 @@ function App() {
         <div className="appbar-brand">
           <span className="appbar-logo">🎵</span>
           <h1>Music Dashboard</h1>
-          <div className="appbar-meta">
-            <span>{nf(tracks.length)} tracks · {nf(scrobbles.total)} scrobbles · {scrobbleYearRange(scrobbles.byYear) || meta.scrobbleRange}</span>
+          <div className={"appbar-meta" + (syncedAt ? " has-sync" : "")}>
+            <span className="appbar-counts">{nf(tracks.length)} tracks · {nf(scrobbles.total)} scrobbles · {scrobbleYearRange(scrobbles.byYear) || meta.scrobbleRange}</span>
             <span className={"pill-live" + (isLoadingLive ? " loading" : meta.isSample ? "" : " real")}>{isLoadingLive ? "loading library…" : meta.isSample ? "sample data" : "live data"}</span>
+            {syncedAt && <time className="appbar-sync" dateTime={syncedAt.toISOString()} title={syncedAt.toLocaleString()}>synced {relativeTime(syncedAt, syncNow, "narrow")}</time>}
           </div>
         </div>
         <div className="appbar-actions">
-          <div className="search">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" /></svg>
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search artist or track…" aria-label="Search artist or track" />
-          </div>
-          <button className="btn" onClick={doRefresh} disabled={refreshing} title="Sync scrobbles + re-run pipeline">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ animation: refreshing ? "spin 1s linear infinite" : "none" }}><path d="M1 4v6h6"/><path d="M23 20v-6h-6"/><path d="M20.49 9A9 9 0 005.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 013.51 15"/></svg>
-            {refreshing ? "Refreshing…" : "Refresh"}
-          </button>
-          <button className="btn" onClick={() => fileRef.current && fileRef.current.click()} title="Load your tracks.jsonl / scrobbles.jsonl">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 3v12m0-12l-4 4m4-4l4 4" /><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" /></svg>
-            Load data
-          </button>
+          <SearchBox value={search} onChange={setSearch} onOpen={setDetail} />
           <input ref={fileRef} type="file" accept=".jsonl,.json" multiple style={{ display: "none" }} onChange={(e) => { handleFiles(e.target.files); e.target.value = ""; }} />
           {/* A framing host opens Tweaks itself; standalone, this is the only way in. */}
           {window.parent === window && (
@@ -598,33 +677,7 @@ function App() {
               Overview
             </NavItem>
 
-            <div className="sidenav-section">Library</div>
-            <NavItem id="genres" page={page} onGo={goPage}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 2v10l6.6 3.8"/></svg>
-              Genre &amp; Moods
-            </NavItem>
-            <NavItem id="albums" page={page} onGo={goPage}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.6"/></svg>
-              Albums
-            </NavItem>
-            <NavItem id="constellation" page={page} onGo={goPage}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="5" cy="5" r="1.5"/><circle cx="19" cy="5" r="1.5"/><circle cx="12" cy="19" r="1.5"/><circle cx="5" cy="19" r="1.5"/><circle cx="19" cy="19" r="1.5"/><line x1="6.5" y1="5" x2="17.5" y2="5"/><line x1="5" y1="6.5" x2="5" y2="17.5"/><line x1="19" y1="6.5" x2="19" y2="17.5"/><line x1="6.5" y1="19" x2="17.5" y2="19"/><line x1="6.5" y1="6.5" x2="17.5" y2="17.5"/></svg>
-              Tag Constellation
-            </NavItem>
-            <NavItem id="audio" page={page} onGo={goPage}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-              Audio Features
-            </NavItem>
-            <NavItem id="coverage" page={page} onGo={goPage}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
-              Coverage
-            </NavItem>
-
             <div className="sidenav-section">Listening</div>
-            <NavItem id="map" page={page} onGo={goPage}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-              Listening Map
-            </NavItem>
             <NavItem id="trajectory" page={page} onGo={goPage}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 18c3-8 7-10 9-5s5 3 9-5"/><path d="M3 12c2-5 5-7 8-4s5 4 10-2"/><path d="M3 6c2-3 4-4 6-2s4 4 12-2"/></svg>
               Trajectory
@@ -637,14 +690,38 @@ function App() {
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 22C6.48 22 2 17.52 2 12S6.48 2 12 2s10 4.48 10 10-4.48 10-10 10z"/><path d="M12 8v4l3 3"/><path d="M8 2.5l-2.5 2.5"/><path d="M16 2.5l2.5 2.5"/></svg>
               Forgotten
             </NavItem>
+            <NavItem id="map" page={page} onGo={goPage}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+              Listening Map
+            </NavItem>
 
-            <div className="sidenav-section">Browse</div>
+            <div className="sidenav-section">Library</div>
+            <NavItem id="albums" page={page} onGo={goPage}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.6"/></svg>
+              Albums
+            </NavItem>
             <NavItem id="explorer" page={page} onGo={goPage}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
               Tracks
             </NavItem>
+            <NavItem id="genres" page={page} onGo={goPage}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 2v10l6.6 3.8"/></svg>
+              Genre &amp; Moods
+            </NavItem>
+            <NavItem id="audio" page={page} onGo={goPage}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+              Audio Features
+            </NavItem>
+            <NavItem id="constellation" page={page} onGo={goPage}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="5" cy="5" r="1.5"/><circle cx="19" cy="5" r="1.5"/><circle cx="12" cy="19" r="1.5"/><circle cx="5" cy="19" r="1.5"/><circle cx="19" cy="19" r="1.5"/><line x1="6.5" y1="5" x2="17.5" y2="5"/><line x1="5" y1="6.5" x2="5" y2="17.5"/><line x1="19" y1="6.5" x2="19" y2="17.5"/><line x1="6.5" y1="19" x2="17.5" y2="19"/><line x1="6.5" y1="6.5" x2="17.5" y2="17.5"/></svg>
+              Tag Constellation
+            </NavItem>
 
             <div className="sidenav-section">Data</div>
+            <NavItem id="coverage" page={page} onGo={goPage}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
+              Coverage
+            </NavItem>
             <NavItem id="sync" page={page} onGo={goPage}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M1 4v6h6"/><path d="M23 20v-6h-6"/><path d="M20.49 9A9 9 0 005.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 013.51 15"/></svg>
               Scrobble Sync
@@ -659,25 +736,10 @@ function App() {
               Charts couldn't load: the ECharts script failed to download. Check the connection and reload the page.
             </div>
           )}
+          {page !== "sync" && <TimeframeSlicer timeframe={timeframe} onChange={setTimeframe} page={page} />}
 
         {/* ── PAGE: Overview ──────────────────────────────────────── */}
         <div style={{ display: page === "overview" ? "" : "none" }}>
-          <div className="slicer">
-            <span className="slicer-label">Timeframe</span>
-            <div className="seg" role="group" aria-label="Timeframe">
-              {TIMEFRAMES.map(([id, label]) => (
-                <button key={id} aria-pressed={timeframe === id} onClick={() => setTimeframe(id)}>{label}</button>
-              ))}
-            </div>
-            <span className="slicer-note">
-              {timeframe === "all"
-                ? "All recorded scrobbles"
-                : <>Plays counted within <b>{TIMEFRAMES.find((t) => t[0] === timeframe)[1].toLowerCase()}</b>{ANCHOR.stale ? <> ({anchorPeriodKey(timeframe)})</> : null} · every chart on this page</>}
-              {ANCHOR.stale && ANCHOR.dataEnd
-                ? <> · data through <b>{ANCHOR.dataEnd}</b></>
-                : null}
-            </span>
-          </div>
 
           <div className="kpis">
             <Kpi label="Tracks" val={nf(filtered.length)} sub={filtered.length !== tracks.length ? <>of <b>{nf(tracks.length)}</b> total</> : "unique in library"} />
@@ -732,42 +794,42 @@ function App() {
 
         {/* ── PAGE: Trajectory (overall timeline + per-artist) ────── */}
         <div style={{ display: page === "trajectory" ? "" : "none" }}>
-          {TrajectoryPage && <TrajectoryPage active={page === "trajectory"} refreshVersion={refreshVersion} />}
+          {TrajectoryPage && <TrajectoryPage active={page === "trajectory"} refreshVersion={refreshVersion} win={win} />}
         </div>
 
         {/* ── PAGE: Listening Map ─────────────────────────────────── */}
         <div style={{ display: page === "map" ? "" : "none" }}>
-          {ListeningMap && <ListeningMap active={page === "map"} refreshVersion={refreshVersion} knownYears={knownYears} />}
+          {ListeningMap && <ListeningMap active={page === "map"} refreshVersion={refreshVersion} knownYears={knownYears} win={win} />}
         </div>
 
         {/* ── PAGE: Audio Features ────────────────────────────────── */}
         <div style={{ display: page === "audio" ? "" : "none" }}>
-          {AudioFeaturesChart && <AudioFeaturesChart active={page === "audio"} refreshVersion={refreshVersion} />}
-          <AudioFeatureExtremes tracks={tracks} />
+          {AudioFeaturesChart && <AudioFeaturesChart active={page === "audio"} refreshVersion={refreshVersion} win={win} />}
+          <AudioFeatureExtremes tracks={tracks} isInWindow={isInWindow} />
         </div>
 
         {/* ── PAGE: Albums ────────────────────────────────────────── */}
         <div style={{ display: page === "albums" ? "" : "none" }}>
-          {AlbumsPage && <AlbumsPage active={page === "albums"} tracks={tracks} />}
+          {AlbumsPage && <AlbumsPage active={page === "albums"} tracks={tracks} playOf={playOf} win={win} live={isLiveLibrary} refreshVersion={refreshVersion} onOpen={setDetail} />}
         </div>
 
         {/* ── PAGE: Seasonal Favorites ────────────────────────────── */}
         <div style={{ display: page === "seasonal" ? "" : "none" }}>
           <div className="page-intro">
             <h2 className="page-title">Seasonal favorites</h2>
-            <p className="page-lede">What you reach for in each season — top genres, moods, and most-played tracks, from your scrobble history.</p>
+            <p className="page-lede">How you listen, season by season.</p>
           </div>
-          <SeasonalFavorites drill={drill} />
+          {SeasonalPage && <SeasonalPage active={page === "seasonal"} refreshVersion={refreshVersion} onOpen={setDetail} />}
         </div>
 
         {/* ── PAGE: Forgotten Favorites ───────────────────────────── */}
         <div style={{ display: page === "forgotten" ? "" : "none" }}>
-          {ForgottenFavoritesPage && <ForgottenFavoritesPage active={page === "forgotten"} refreshVersion={refreshVersion} />}
+          {ForgottenFavoritesPage && <ForgottenFavoritesPage active={page === "forgotten"} refreshVersion={refreshVersion} onOpen={setDetail} />}
         </div>
 
         {/* ── PAGE: Tag Constellation ─────────────────────────────── */}
         <div style={{ display: page === "constellation" ? "" : "none" }}>
-          {TagConstellation && <TagConstellation active={page === "constellation"} refreshVersion={refreshVersion} />}
+          {TagConstellation && <TagConstellation active={page === "constellation"} refreshVersion={refreshVersion} win={win} />}
         </div>
 
         {/* ── PAGE: Genre & Moods ─────────────────────────────────── */}
@@ -824,14 +886,14 @@ function App() {
                   <span className="card-meta">{nf(sorted.length)} tracks</span>
                 </div>
               </div>
-              <TrackTable rows={sorted} sort={sort} onSort={toggleSort} onPickArtist={(a) => setFilter("artist", a)} playOf={playOf} timeframe={timeframe} />
+              <TrackTable rows={sorted} sort={sort} onSort={toggleSort} onPickArtist={(a) => setFilter("artist", a)} playOf={playOf} timeframe={timeframe} onOpen={setDetail} />
             </div>
           </section>
         </div>
 
         {/* ── PAGE: Scrobble Sync ─────────────────────────────────── */}
         <div style={{ display: page === "sync" ? "" : "none" }}>
-          <ScrobbleSync onSynced={reloadLiveLibrary} refreshVersion={refreshVersion} />
+          <ScrobbleSync status={syncStatus} now={syncNow} fetchStatus={fetchSyncStatus} onSynced={reloadLiveLibrary} onRefresh={doRefresh} refreshing={refreshing} onLoadFiles={() => fileRef.current && fileRef.current.click()} />
         </div>
 
         {/* ── Persistent overlays ─────────────────────────────────── */}
@@ -842,8 +904,9 @@ function App() {
           </div>
         </div>
         <div className={"toast" + (toast ? " show" : "")}>{toast}</div>
+        {detail && <DetailSheet key={detail.kind + ":" + detail.id} target={detail} onClose={closeDetail} />}
 
-        {infoOpen && (
+        {infoOpen && ReactDOM.createPortal(
           <div className="modal-scrim" onClick={() => setInfoOpen(false)}>
             <div className="modal" ref={infoRef} role="dialog" aria-modal="true" aria-labelledby="legend-title" tabIndex={-1}
                  onClick={(e) => e.stopPropagation()}>
@@ -891,7 +954,8 @@ function App() {
                 </div>
               </div>
             </div>
-          </div>
+          </div>,
+          document.body
         )}
 
         <TweaksPanel title="Tweaks">
@@ -911,21 +975,25 @@ function App() {
 
 const _REL_UNITS = [["year", 31536000], ["month", 2592000], ["week", 604800], ["day", 86400], ["hour", 3600], ["minute", 60]];
 
-function relativeTime(date, now) {
+function relativeTime(date, now, style = "long") {
   // Clamped: a stamp just ahead of a stale `now` (or a skewed clock) is "just now".
   const secs = Math.min(0, (date.getTime() - now) / 1000);
-  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: style === "narrow" ? "always" : "auto", style });
   for (const [unit, size] of _REL_UNITS) {
     if (Math.abs(secs) >= size) return rtf.format(Math.round(secs / size), unit);
   }
   return "just now";
 }
 
-/* When the server last completed a sync. Not a staleness verdict: that stays
-   ANCHOR.stale, which is about the newest play, not the newest fetch. */
+function lastSyncDate(lastSync) {
+  if (!lastSync?.synced_at) return null;
+  const date = new Date(lastSync.synced_at);
+  return isNaN(date) ? null : date;
+}
+
 function LastSync({ lastSync, now }) {
-  const at = lastSync && new Date(lastSync.synced_at);
-  if (!at || isNaN(at)) {
+  const at = lastSyncDate(lastSync);
+  if (!at) {
     return <div className="sync-sub sync-last">Last synced: no successful sync recorded yet</div>;
   }
   const n = lastSync.new;
@@ -938,25 +1006,36 @@ function LastSync({ lastSync, now }) {
   );
 }
 
-function ScrobbleSync({ onSynced, refreshVersion }) {
-  const [status, setStatus] = useState(null);
-  const [syncing, setSyncing] = useState(false);
-  const [result, setResult] = useState(null);
-  const [error, setError] = useState(null);
-  const [now, setNow] = useState(() => Date.now());
+function useSyncStatus(refreshVersion) {
+  const [syncStatus, setSyncStatus] = useState(null);
+  const [syncNow, setSyncNow] = useState(Date.now);
+  const latestRequest = useRef(0);
 
-  const fetchStatus = useCallback(async () => {
+  const fetchSyncStatus = useCallback(async () => {
+    const request = ++latestRequest.current;
     try {
       const r = await fetch("/api/lastfm/status");
-      if (r.ok) { setStatus(await r.json()); setNow(Date.now()); }
+      if (!r.ok) return;
+      const status = await r.json();
+      if (request === latestRequest.current) {
+        setSyncStatus(status);
+        setSyncNow(Date.now());
+      }
     } catch (e) { /* server not running */ }
   }, []);
 
-  useEffect(() => { fetchStatus(); }, [fetchStatus, refreshVersion]);
+  useEffect(() => { fetchSyncStatus(); }, [fetchSyncStatus, refreshVersion]);
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 60000);
-    return () => clearInterval(id);
+    const id = setInterval(() => setSyncNow(Date.now()), 60000);
+    return () => { clearInterval(id); latestRequest.current++; };
   }, []);
+  return { syncStatus, syncNow, fetchSyncStatus };
+}
+
+function ScrobbleSync({ status, now, fetchStatus, onSynced, onRefresh, refreshing, onLoadFiles }) {
+  const [syncing, setSyncing] = useState(false);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState(null);
 
   const doSync = async () => {
     setSyncing(true);
@@ -1024,6 +1103,23 @@ function ScrobbleSync({ onSynced, refreshVersion }) {
           </div>
         )}
         {error && <div className="sync-result sync-error">{error}</div>}
+      </div>
+      {/* Occasional maintenance, so it lives here rather than in the app bar (#148). */}
+      <div className="card sync-card">
+        <div className="card-head">
+          <h3 className="card-title">Library</h3>
+        </div>
+        <div className="sync-sub"><b>Refresh</b> syncs Last.fm and re-runs the enrichment pipeline. <b>Load data</b> opens a local tracks.jsonl or scrobbles.jsonl; dropping the file anywhere on the page works too.</div>
+        <div className="sync-actions">
+          <button className="btn" onClick={onRefresh} disabled={refreshing}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ animation: refreshing ? "spin 1s linear infinite" : "none" }}><path d="M1 4v6h6"/><path d="M23 20v-6h-6"/><path d="M20.49 9A9 9 0 005.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 013.51 15"/></svg>
+            {refreshing ? "Refreshing…" : "Refresh"}
+          </button>
+          <button className="btn" onClick={onLoadFiles}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 3v12m0-12l-4 4m4-4l4 4" /><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" /></svg>
+            Load data
+          </button>
+        </div>
       </div>
     </section>
   );

@@ -356,45 +356,116 @@ const AUDIO_FEATURES = [
   ["danceability", "Danceability", "#69f0ae", "How suited a track is for dancing, based on tempo, rhythm steadiness, and beat strength."],
   ["acousticness", "Acousticness", "#ffab40", "Confidence that a track is acoustic — organic, unplugged recordings score high; electronic ones score low."],
 ];
-function AfxRows({ items, color }) {
+const AFX_DETAIL_FEATURES = [
+  ...AUDIO_FEATURES.map(([key, label]) => [key, label, afxValue]),
+  ["speechiness", "Speechiness", afxValue],
+  ["instrumentalness", "Instrumentalness", afxValue],
+  ["liveness", "Liveness", afxValue],
+  ["tempo", "Tempo", (v) => `${v.toFixed(1)} BPM`],
+  ["loudness", "Loudness", (v) => `${v.toFixed(1)} dB`],
+];
+function afxValue(value) {
+  return Number.isFinite(value) ? value.toFixed(3) : "—";
+}
+function afxSource(source) {
+  return source === "reccobeats" ? "ReccoBeats" : source === "exportify" ? "Spotify via Exportify" : source || "Source unavailable";
+}
+function AfxUnusual({ track, feature, ranges }) {
+  const genre = track.genres?.[0];
+  const range = ranges[feature].get(genre);
+  const value = track.af[feature];
+  if (!range || !Number.isFinite(value) || (value >= range[0] && value <= range[1])) return null;
+  return <span className="afx-unusual" title="Outside the 5th–95th percentile for this primary genre. The audio data may match a different recording.">unusual for {genre}</span>;
+}
+
+function AfxRows({ items, color, tail, feature, ranges }) {
   if (!items.length) return <div className="dr-empty">No tracks with this feature</div>;
   return (
     <div className="afx-rows">
       {items.map((t, i) => (
-        <div className="afx-row" key={t.i}>
-          <span className="afx-rank num">{i + 1}</span>
-          <div className="afx-meta">
-            <div className="afx-track" title={t.track}>{t.track}</div>
-            <div className="afx-artist" title={t.artist}>{t.artist}</div>
+        <details className="afx-item" key={t.i}>
+          <summary className="afx-row">
+            <span className="afx-rank num">{i + 1}</span>
+            <span className="afx-meta">
+              <span className="afx-track" title={t.track}>{t.track}</span>
+              <span className="afx-artist" title={t.artist}>{t.artist}</span>
+            </span>
+            <span className="afx-val">{afxValue(t._v)} · {tail} {Math.max(1, Math.ceil(tail === "top" ? t._topPercent : t._bottomPercent))}%</span>
+            <AfxUnusual track={t} feature={feature} ranges={ranges} />
+            <span className="afx-bar" aria-hidden="true"><span style={{ left: (t._percentile * 100) + "%", background: color }} /></span>
+          </summary>
+          <div className="afx-detail">
+            <div className="afx-detail-name">{t.track} — {t.artist}</div>
+            <dl className="afx-values">
+              {AFX_DETAIL_FEATURES.map(([k, l, format], i) => (
+                (i < AUDIO_FEATURES.length || Number.isFinite(t.af[k])) && (
+                  <div key={k}>
+                    <dt>{l}</dt>
+                    <dd>{format(t.af[k])}<AfxUnusual track={t} feature={k} ranges={ranges} /></dd>
+                  </div>
+                )
+              ))}
+              {(t.af.mode === 0 || t.af.mode === 1) && <div><dt>Mode</dt><dd>{t.af.mode === 1 ? "Major" : "Minor"}</dd></div>}
+            </dl>
+            <p>{afxSource(t.af.source)} · model estimates</p>
           </div>
-          <div className="afx-bar"><span style={{ width: Math.round(t._v * 100) + "%", background: color }}></span></div>
-          <span className="afx-val">{t._v.toFixed(2)}</span>
-        </div>
+        </details>
       ))}
     </div>
   );
 }
-function AudioFeatureExtremes({ tracks, n = 100 }) {
+function AfxExplainer({ distributions, sources, quadrants }) {
+  const [open, setOpen] = useState(() => typeof window.matchMedia === "function" && window.matchMedia("(min-width: 769px)").matches);
+  return (
+    <details className="afx-help" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>How this works</summary>
+      <div className="afx-help-body">
+        <ul>
+          {AUDIO_FEATURES.map(([k, l, , description]) => {
+            const rated = distributions[k];
+            const low = rated[0], high = rated[rated.length - 1];
+            return <li key={k}><strong>{l}.</strong> {description} {low && high ? <span className="afx-example">Low: {low.track} — {low.artist} ({afxValue(low._v)}). High: {high.track} — {high.artist} ({afxValue(high._v)}).</span> : "No rated examples in this library."}</li>;
+          })}
+        </ul>
+        <p>0–1 model estimates ({sources.length ? sources.map(afxSource).join(", ") : "source unknown"}), not hand labels.</p>
+        <div className="afx-quadrant" role="group" aria-label="Energy by valence, midpoint 0.5">
+          <div className="afx-quadrant-axis">Energy × valence · midpoint 0.5</div>
+          {[
+            [0.75, 0.25, "High energy · low valence"],
+            [0.75, 0.75, "High energy · high valence"],
+            [0.25, 0.25, "Low energy · low valence"],
+            [0.25, 0.75, "Low energy · high valence"],
+          ].map(([energy, valence, label]) => (
+            <div key={label}>
+              <strong>{quadrants.get(audioMoodQuadrant(energy, valence))?.join(" · ") || "No classifier tags"}</strong>
+              <span>{label}</span>
+            </div>
+          ))}
+        </div>
+        <p>Most common mood tags in each quadrant.</p>
+      </div>
+    </details>
+  );
+}
+function AudioFeatureExtremes({ tracks, isInWindow = () => true, n = 100 }) {
   const [feat, setFeat] = useState("energy");
   const [key, label, color, desc] = AUDIO_FEATURES.find(([k]) => k === feat) || AUDIO_FEATURES[0];
-  const { top, bottom, count } = useMemo(() => {
-    const rated = (tracks || [])
-      .filter((t) => t.af && t.af[key] != null && isFinite(+t.af[key]))
-      .map((t) => ({ ...t, _v: +t.af[key] }))
-      .sort((a, b) => b._v - a._v);
-    return {
-      top: rated.slice(0, n),
-      bottom: rated.slice(-n).reverse(), // lowest first
-      count: rated.length,
-    };
-  }, [tracks, key, n]);
+  const distributions = useMemo(() => Object.fromEntries(AUDIO_FEATURES.map(([k]) => [k, audioFeatureDistribution(tracks, k)])), [tracks]);
+  const ranges = useMemo(() => Object.fromEntries(AFX_DETAIL_FEATURES.map(([k]) => [k, audioGenreRanges(tracks, k)])), [tracks]);
+  const quadrants = useMemo(() => audioQuadrantMoods(tracks), [tracks]);
+  const sources = useMemo(() => [...new Set(tracks.filter((t) => t.af).map((t) => t.af.source || "Source unavailable"))].sort(), [tracks]);
+  const rated = useMemo(() => distributions[key].filter(isInWindow), [distributions, key, isInWindow]);
+  // Descending groups retain the alphabetical order within exact ties.
+  const top = useMemo(() => [...rated].sort((a, b) => b._v - a._v).slice(0, n), [rated, n]);
+  const bottom = rated.slice(0, n);
+  const count = rated.length;
 
   return (
     <section className="block">
       <div className="card">
         <div className="card-head">
           <h3 className="card-title">Audio-feature extremes</h3>
-          <div style={{ display: "flex", alignItems: "center", gap: 14, flexShrink: 0 }}>
+          <div className="card-tools">
             <div className="seg seg-sm" role="group">
               {AUDIO_FEATURES.map(([k, l]) => (
                 <button key={k} aria-pressed={feat === k} onClick={() => setFeat(k)}>{l}</button>
@@ -403,107 +474,21 @@ function AudioFeatureExtremes({ tracks, n = 100 }) {
             <span className="card-meta">top &amp; bottom {n} · {count.toLocaleString()} rated tracks</span>
           </div>
         </div>
+        <AfxExplainer distributions={distributions} sources={sources} quadrants={quadrants} />
         <p style={{ margin: "0 0 16px", fontSize: 12.5, lineHeight: 1.55, color: "var(--muted-s)", maxWidth: 640 }}>{desc}</p>
+        <p className="afx-reading">% = position in your library.</p>
         <div className="afx-grid">
           <div>
             <div className="afx-col-title">Most {label.toLowerCase()}</div>
-            <div className="afx-scroll"><AfxRows items={top} color={color} /></div>
+            <div className="afx-scroll"><AfxRows items={top} color={color} tail="top" feature={key} ranges={ranges} /></div>
           </div>
           <div>
             <div className="afx-col-title">Least {label.toLowerCase()}</div>
-            <div className="afx-scroll"><AfxRows items={bottom} color={color} /></div>
+            <div className="afx-scroll"><AfxRows items={bottom} color={color} tail="bottom" feature={key} ranges={ranges} /></div>
           </div>
         </div>
       </div>
     </section>
-  );
-}
-
-/* ── Seasonal favorites: 4-up genres/moods/tracks per season ── */
-const SEASON_TOP_TRACKS = 20;
-
-/* Which edges of a scroll box hide rows, so the fade marks a scroll region and
-   not the end of the list. Rows are fixed-height, so the count alone moves the
-   scroll extent. */
-function useScrollEdges(ref, rowCount) {
-  const [edges, setEdges] = useState({ above: false, below: false });
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return undefined;
-    const update = () => {
-      const above = el.scrollTop > 1;
-      const below = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
-      setEdges((p) => (p.above === above && p.below === below ? p : { above, below }));
-    };
-    update();
-    el.addEventListener("scroll", update, { passive: true });
-    // The page mounts hidden (0 height); showing it resizes the box.
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
-    if (ro) ro.observe(el);
-    return () => { el.removeEventListener("scroll", update); if (ro) ro.disconnect(); };
-  }, [rowCount]);
-  return edges;
-}
-
-function SeasonTracks({ tracks, label }) {
-  const ref = useRef(null);
-  const { above, below } = useScrollEdges(ref, tracks.length);
-  const tmax = tracks.length ? tracks[0][1] : 1;
-  const scrolls = above || below;
-  return (
-    <div ref={ref} className={"tracklist mini-tl" + (above ? " more-above" : "") + (below ? " more-below" : "")}
-         tabIndex={scrolls ? 0 : undefined} role={scrolls ? "region" : undefined} aria-label={scrolls ? label : undefined}>
-      {tracks.length ? tracks.map(([key, plays], i) => {
-        const parts = key.split(" — ");
-        const artist = parts.shift(); const title = parts.join(" — ");
-        return (
-          <div className="trk" key={key}>
-            <span className="trk-rank num">{i + 1}</span>
-            <div style={{ minWidth: 0 }}>
-              <div className="trk-name">{title || artist}</div>
-              <div className="trk-artist">{title ? artist : ""}</div>
-            </div>
-            <div className="trk-plays">
-              <div className="mini"><span style={{ width: (plays / tmax) * 100 + "%" }}></span></div>
-              <span className="pc num">{plays}</span>
-            </div>
-          </div>
-        );
-      }) : <div className="dr-empty">—</div>}
-    </div>
-  );
-}
-
-function SeasonalFavorites({ drill }) {
-  const order = [["winter", "❄", "Winter"], ["spring", "✿", "Spring"], ["summer", "☀", "Summer"], ["fall", "🍂", "Fall"]];
-  if (!drill || !drill.season) {
-    return <div className="empty"><div className="big">No seasonal data yet</div><div>Load your library (tracks + scrobbles) to see seasonal favorites.</div></div>;
-  }
-  return (
-    <div className="grid g-2 seasonal-grid">
-      {order.map(([key, glyph, name]) => {
-        const s = drill.season[key] || { genres: {}, moods: {}, tracks: {}, total: 0 };
-        const genres = _topN(s.genres, 4), moods = _topN(s.moods, 4), tracks = _topN(s.tracks, SEASON_TOP_TRACKS);
-        return (
-          <div className={"card season-card season-" + key} key={key}>
-            <div className="card-head norule">
-              <h3 className="card-title">{name} <span className="season-glyph">{glyph}</span></h3>
-              <span className="card-meta">{(s.total || 0).toLocaleString()} plays</span>
-            </div>
-            <div className="season-sub">Top genres</div>
-            <div className="season-chips">
-              {genres.length ? genres.map(([g, n]) => <span className="tagchip" key={g}>{g}<span className="tc-n num">{n}</span></span>) : <span className="dr-empty">—</span>}
-            </div>
-            <div className="season-sub">Top moods</div>
-            <div className="season-chips">
-              {moods.length ? moods.map(([m, n]) => <span className="tagchip mood-chip" key={m} style={{ "--mood": moodColor(m) }}>{m}<span className="tc-n num">{n}</span></span>) : <span className="dr-empty">—</span>}
-            </div>
-            <div className="season-sub">Most played</div>
-            <SeasonTracks tracks={tracks} label={name + " most played"} />
-          </div>
-        );
-      })}
-    </div>
   );
 }
 
@@ -639,4 +624,4 @@ function CoverageBars({ rows, total }) {
   );
 }
 
-Object.assign(window, { MOOD_COLORS, moodColor, pressable, HBars, TrackList, HourChart, DowChart, Seasons, MoodBars, GenreDonut, TagCloud, CoverageBars, DrillPanel, SeasonalFavorites });
+Object.assign(window, { MOOD_COLORS, moodColor, pressable, HBars, TrackList, HourChart, DowChart, Seasons, MoodBars, GenreDonut, TagCloud, CoverageBars, DrillPanel });

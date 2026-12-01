@@ -18,7 +18,7 @@ function FilterBar({ filters, onRemove, onClear, sort, onSort, onToggle, onRange
       <div className="fb-row">
         <span className="fb-label">Filters</span>
         <div className="fb-chips">
-          {entries.length === 0 && <span style={{ color: "var(--muted-s)", fontSize: 12.5 }}>None — showing the whole library. Click any chart element to filter.</span>}
+          {entries.length === 0 && <span style={{ color: "var(--muted-s)", fontSize: 12.5 }}>None</span>}
           {entries.map(([kind, val]) => (
             <span className="fchip" key={kind}>
               <span className="fc-kind">{FB_KIND_LABEL[kind] || kind}</span>{fmtVal(kind, val)}
@@ -116,7 +116,7 @@ function CovDots({ track }) {
 }
 
 /* ── Track explorer table ── */
-function TrackTable({ rows, sort, onSort, onPickArtist, playOf, timeframe }) {
+function TrackTable({ rows, sort, onSort, onPickArtist, playOf, timeframe, onOpen }) {
   const [limit, setLimit] = useStateX(60);
   const shown = rows.slice(0, limit);
   const pf = playOf || ((t) => t.play);
@@ -141,11 +141,11 @@ function TrackTable({ rows, sort, onSort, onPickArtist, playOf, timeframe }) {
             <tr>
               <th style={{ width: 34 }} className="r">#</th>
               {th("track", "Track")}
-              {th("artist", "Artist")}
+              {th("artist", "Artist", "col-artist")}
               <th>Moods</th>
-              <th>Genres</th>
-              {th("year", "Year", "r")}
-              <th className="r" title="Coverage: Last.fm · MusicBrainz · Discogs · Audio · Apple · Mood">Data</th>
+              <th className="col-wide">Genres</th>
+              {th("year", "Year", "r col-wide")}
+              <th className="r col-wide" title="Coverage: Last.fm · MusicBrainz · Discogs · Audio · Apple · Mood">Data</th>
               {th("plays", "Plays", "r")}
             </tr>
           </thead>
@@ -153,12 +153,19 @@ function TrackTable({ rows, sort, onSort, onPickArtist, playOf, timeframe }) {
             {shown.map((t, i) => (
               <tr key={t.i}>
                 <td className="td-year r">{i + 1}</td>
-                <td className="td-track">{t.track}
+                <td className="td-track">
+                  {onOpen && t.cid
+                    ? <span className="linkish" {...pressable(() => onOpen({ kind: "track", id: t.cid, title: t.track, artist: t.artist, album: t.album, artwork: t.art }), { label: "Open history for " + t.track })}>{t.track}</span>
+                    : t.track}
                   {t.mood_source && <> <span className={"msrc " + t.mood_source}>{t.mood_source === "claude_batch" ? "claude" : t.mood_source}</span></>}
+                  <span className="td-sub" {...pressable((e) => {
+                    e.stopPropagation();
+                    onPickArtist(t.artist);
+                  }, { label: "Filter by " + t.artist })}>{t.artist}</span>
                 </td>
                 {/* The span takes focus so the cell keeps its role. Don't give it an
                     onClick too: the click bubbles to the cell and toggles twice. */}
-                <td className="td-artist" style={{ cursor: "pointer" }} onClick={() => onPickArtist(t.artist)}>
+                <td className="td-artist col-artist" style={{ cursor: "pointer" }} onClick={() => onPickArtist(t.artist)}>
                   <span {...pressable(() => onPickArtist(t.artist), { label: "Filter by " + t.artist })} onClick={undefined}>{t.artist}</span>
                 </td>
                 <td>
@@ -167,9 +174,9 @@ function TrackTable({ rows, sort, onSort, onPickArtist, playOf, timeframe }) {
                     {(!t.moods || t.moods.length === 0) && <span style={{ color: "var(--faint)", fontSize: 11 }}>—</span>}
                   </div>
                 </td>
-                <td className="td-artist" style={{ fontSize: 12 }}>{(t.genres || []).slice(0, 2).join(", ")}</td>
-                <td className="td-year r">{t.release_year || "—"}</td>
-                <td className="r"><CovDots track={t} /></td>
+                <td className="td-artist col-wide" style={{ fontSize: 12 }}>{(t.genres || []).slice(0, 2).join(", ")}</td>
+                <td className="td-year r col-wide">{t.release_year || "—"}</td>
+                <td className="r col-wide"><CovDots track={t} /></td>
                 <td className="td-plays">{pf(t)}</td>
               </tr>
             ))}

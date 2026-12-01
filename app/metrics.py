@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
+from base64 import urlsafe_b64encode
 from collections import Counter, defaultdict
+from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
-from app.data import Snapshot, get_scrobbles, get_snapshot, get_tracks
+from app.data import Snapshot, get_scrobbles, get_snapshot
 from pipeline.config import SEASON_BY_MONTH
 
 _COVERAGE_FIELDS: list[tuple[str, str]] = [
@@ -100,22 +103,26 @@ def _lookup(index: dict[tuple[str, str], dict], scrobble: dict) -> Optional[dict
     return index.get(_name_key(scrobble))
 
 
+# Identity-checked by _window_tracks(): all time keeps the stored play counts.
+def _all_time(scrobble: dict) -> bool:
+    return True
+
+
+def _season_year(year: Optional[int], month: Optional[int]) -> Optional[int]:
+    """Name winter for the year containing its January and February."""
+    return year + (month == 12) if year is not None else None
+
+
 def window_predicate(window: Optional[str]) -> Callable[[dict], bool]:
-    """Compile ``window`` once into a "does this scrobble fall inside it?" test.
+    """Compile a listening window once, rather than parsing it per scrobble.
 
     Forms: ``None``/``"all"``, ``"2025"``, ``"2025-03"``, ``"2025-summer"``,
     ``"2025-03-01:2025-06-30"``. Anything unrecognized matches everything, so a
-    bad query degrades to "all time" rather than to an empty dashboard the reader
-    would misread as "you listened to nothing".
-
-    Parsing up front rather than per scrobble: the callers below walk all 16.5k
-    scrobbles, and re-running up to four regex matches against the same constant
-    string on each of them cost ~10 ms of the 12-20 ms of ``tag_mass()`` — paid
-    twice per dashboard tab (/api/genres and /api/moods). The regexes are a
-    property of the *query*, not of the row.
+    bad query degrades to "all time" rather than an empty dashboard that reads as
+    "you listened to nothing". Compiled once because callers walk every scrobble.
     """
     if not window or window == "all":
-        return lambda s: True
+        return _all_time
 
     if _RANGE_RE.match(window):
         start, _, end = window.partition(":")
@@ -132,7 +139,7 @@ def window_predicate(window: Optional[str]) -> Callable[[dict], bool]:
         def _season(s: dict) -> bool:
             month = s.get("month")
             return (
-                str(s.get("year")) == year
+                str(_season_year(s.get("year"), month)) == year
                 and month is not None
                 and SEASON_BY_MONTH.get(month) == name
             )
@@ -142,13 +149,37 @@ def window_predicate(window: Optional[str]) -> Callable[[dict], bool]:
         return lambda s: (s.get("scrobbled_at") or "")[:7] == window
     if _YEAR_RE.match(window):
         return lambda s: str(s.get("year")) == window
-    return lambda s: True   # unrecognized ⇒ all time; see docstring
+    return _all_time   # unrecognized ⇒ all time; see docstring
 
 
 def in_window(scrobble: dict, window: Optional[str]) -> bool:
     """One-shot form of ``window_predicate``. Fine for a single check; use the
     predicate directly when testing many scrobbles against one window."""
     return window_predicate(window)(scrobble)
+
+
+def _window_tracks(
+    snapshot: Snapshot, matches: Callable[[dict], bool], *, keep_unplayed: bool = False,
+) -> list[dict]:
+    """Project window play counts without mutating the shared library rows.
+
+    All-time requests keep stored counts. Bounded windows resolve aliases so
+    historical credits count toward the same library track.
+    """
+    if matches is _all_time:
+        return snapshot.tracks
+    index = _track_index(snapshot)
+    counts: Counter = Counter()
+    for scrobble in snapshot.scrobbles:
+        if matches(scrobble):
+            track = _lookup(index, scrobble)
+            if track is not None:
+                counts[_name_key(track)] += 1
+    return [
+        dict(track, play_count=counts[_name_key(track)])
+        for track in snapshot.tracks
+        if keep_unplayed or counts[_name_key(track)]
+    ]
 
 
 def tag_mass(
@@ -262,10 +293,11 @@ def _histogram(values: list[float], n_bins: int = 10) -> list[dict]:
     ]
 
 
-def overview() -> dict[str, Any]:
+def overview(window: Optional[str] = None) -> dict[str, Any]:
     snap = get_snapshot()
-    tracks = snap.tracks
-    scrobbles = snap.scrobbles
+    matches = window_predicate(window)
+    tracks = _window_tracks(snap, matches)
+    scrobbles = [s for s in snap.scrobbles if matches(s)]
     n = len(tracks)
 
     cov: dict[str, dict] = {}
@@ -325,9 +357,12 @@ def moods(window: Optional[str] = None) -> dict[str, Any]:
     }
 
 
-def timeline(by: str = "year") -> list[dict]:
+def timeline(by: str = "year", window: Optional[str] = None) -> list[dict]:
+    matches = window_predicate(window)
     counts: Counter[str] = Counter()
     for s in get_scrobbles():
+        if not matches(s):
+            continue
         year = s.get("year")
         if year is None:
             continue
@@ -342,20 +377,22 @@ def timeline(by: str = "year") -> list[dict]:
     return [{"period": p, "plays": c} for p, c in sorted(counts.items())]
 
 
-def time_of_day(year: Optional[int] = None) -> dict[str, Any]:
-    """Calendar + hour×weekday heatmaps.
+def time_of_day(year: Optional[int] = None, window: Optional[str] = None) -> dict[str, Any]:
+    """Calendar + hour/weekday heatmaps within ``window``.
 
-    The hour×weekday density always spans the full history (more data = a
-    cleaner pattern). The calendar is filtered to ``year`` when given so the
-    grid can render one large, legible year at a time. ``years`` lists every
-    year present so the UI can build a picker.
+    ``year`` further filters only the calendar. Density and the year picker
+    cover the whole selected window, so the calendar can show one year at a time.
     """
+    matches = window_predicate(window)
     hw: Counter[tuple[int, int]] = Counter()
     cal: Counter[str] = Counter()
     years: set[int] = set()
     for s in get_scrobbles():
+        if not matches(s):
+            continue
         if s.get("year") is not None:
             years.add(s["year"])
+        # Hours and calendar days remain UTC until #115.
         hour, dow = s.get("hour"), s.get("day_of_week")
         if hour is not None and dow is not None:
             hw[(hour, dow)] += 1
@@ -370,23 +407,33 @@ def time_of_day(year: Optional[int] = None) -> dict[str, Any]:
     }
 
 
-def albums(top: int = 50, min_tracks: int = 2) -> list[dict]:
-    """Most-played albums by total plays, each with how evenly listening
-    spreads across its tracks (not mixed into the ranking).
+def _album_spread(plays: list[int]) -> float:
+    """Normalize entropy over library tracks, including those with zero plays."""
+    total = sum(plays)
+    if total <= 0 or len(plays) <= 1:
+        return 0.0
+    shares = [p / total for p in plays if p > 0]
+    entropy = -sum(s * math.log(s) for s in shares)
+    return round(entropy / math.log(len(plays)), 3)
 
-    ``spread`` is normalized play-count entropy: 1.0 = plays perfectly even
-    across tracks, →0 = one track dominates. Albums under ``min_tracks`` are skipped.
+
+def albums(top: int = 50, min_tracks: int = 2, window: Optional[str] = None) -> list[dict]:
+    """Most-played albums with normalized play-count entropy as ``spread``.
+
+    ``window`` limits plays; spread and ``min_tracks`` use the album's tracks
+    in the library, including tracks with no plays in the selected window.
     """
+    snap = get_snapshot()
+    matches = window_predicate(window)
     by_album: dict[tuple[str, str], dict] = defaultdict(
-        lambda: {"plays": [], "total": 0, "artist": "", "album": "", "years": set()}
+        lambda: {"plays": [], "total": 0, "artist": "", "album": "", "years": set(), "id": "", "art": None}
     )
-    for t in get_tracks():
+    for t in _window_tracks(snap, matches, keep_unplayed=True):
         album = (t.get("album") or "").strip()
         artist = (t.get("artist") or "").strip()
         if not album or not artist:
             continue
-        # Both sides stripped: the album was, the artist was not, so a stray
-        # trailing space on one row's artist split its album in two.
+        # Both sides stripped: a stray trailing space on one row's artist split its album in two.
         key = (artist.lower(), album.lower())
         plays = int(t.get("play_count") or 0)
         rec = by_album[key]
@@ -394,6 +441,8 @@ def albums(top: int = 50, min_tracks: int = 2) -> list[dict]:
         rec["total"] += plays
         rec["artist"] = artist
         rec["album"] = album
+        rec["id"] = rec["id"] or _album_id(t)
+        rec["art"] = rec["art"] or t.get("artwork_url") or None
         if t.get("release_year"):
             rec["years"].add(t["release_year"])
 
@@ -403,16 +452,15 @@ def albums(top: int = 50, min_tracks: int = 2) -> list[dict]:
         if n < min_tracks:
             continue
         total = rec["total"]
-        if total > 0 and n > 1:
-            shares = [p / total for p in rec["plays"] if p > 0]
-            entropy = -sum(s * math.log(s) for s in shares) if shares else 0.0
-            spread = round(entropy / math.log(n), 3)
-        else:
-            spread = 0.0
+        if matches is not _all_time and not total:
+            continue
+        spread = _album_spread(rec["plays"])
         result.append(
             {
+                "id": rec["id"],
                 "album": rec["album"],
                 "artist": rec["artist"],
+                "artwork_url": rec["art"],
                 "track_count": n,
                 "plays": total,
                 "spread": spread,
@@ -423,10 +471,174 @@ def albums(top: int = 50, min_tracks: int = 2) -> list[dict]:
     return result[:top]
 
 
-def artist_trajectory(top: int = 15) -> dict[str, Any]:
+def _album_id(track: dict) -> str:
+    artist = (track.get("artist") or "").strip().lower()
+    album = (track.get("album") or "").strip().lower()
+    if not artist or not album:
+        return ""
+    return urlsafe_b64encode(f"{artist}\x00{album}".encode("utf-8")).decode("ascii").rstrip("=")
+
+
+def _cover(rows: list[dict]) -> Optional[str]:
+    """First artwork_url among an album's rows; the client's computeAlbums picks the same way."""
+    return next((t["artwork_url"] for t in rows if t.get("artwork_url")), None)
+
+
+def _detail_catalog(snapshot: Snapshot) -> tuple[dict[str, dict], dict[str, list[dict]]]:
+    tracks = {
+        t["canonical_track_id"]: t for t in snapshot.tracks if t.get("canonical_track_id")
+    }
+    by_album: dict[str, list[dict]] = defaultdict(list)
+    for track in tracks.values():
+        album_id = _album_id(track)
+        if album_id:
+            by_album[album_id].append(track)
+    return tracks, by_album
+
+
+def _search_text(value: str) -> str:
+    return "".join(
+        c for c in unicodedata.normalize("NFKD", value.casefold())
+        if not unicodedata.combining(c)
+    )
+
+
+def search(q: str = "", limit: int = 8) -> dict[str, list[dict]]:
     snap = get_snapshot()
-    tracks = snap.tracks
-    scrobbles = snap.scrobbles
+    tracks, by_album = _detail_catalog(snap)
+    index = _track_index(snap)
+    plays: Counter[str] = Counter()
+    for scrobble in snap.scrobbles:
+        track = _lookup(index, scrobble)
+        if track is not None and track.get("canonical_track_id"):
+            plays[track["canonical_track_id"]] += 1
+
+    needle = _search_text(q.strip())
+
+    def matches(track: dict) -> bool:
+        return any(needle in _search_text(track.get(f) or "") for f in ("track", "artist", "album"))
+
+    track_results = [
+        {
+            "id": cid,
+            "track": t.get("track") or "",
+            "artist": t.get("artist") or "",
+            "album": t.get("album") or "",
+            "artwork_url": t.get("artwork_url") or _cover(by_album.get(_album_id(t), [])),
+            "plays": plays[cid],
+        }
+        for cid, t in tracks.items() if matches(t)
+    ]
+    album_results = [
+        {
+            "id": aid,
+            "album": rows[0]["album"].strip(),
+            "artist": rows[0]["artist"].strip(),
+            "artwork_url": _cover(rows),
+            "plays": sum(plays[t["canonical_track_id"]] for t in rows),
+            "track_count": len(rows),
+        }
+        for aid, rows in by_album.items() if any(matches(t) for t in rows)
+    ]
+    track_results.sort(key=lambda r: (-r["plays"], r["id"]))
+    album_results.sort(key=lambda r: (-r["plays"], r["id"]))
+    return {"tracks": track_results[:limit], "albums": album_results[:limit]}
+
+
+def _history(snapshot: Snapshot, ids: set[str], window: Optional[str]) -> tuple[dict, Counter]:
+    """Plays, monthly series and peak for ``ids``. Yearly peaks, so the detail agrees with Forgotten Favorites."""
+    index = _track_index(snapshot)
+    matches = window_predicate(window)
+    plays: Counter[str] = Counter()
+    monthly: Counter[str] = Counter()
+    yearly: Counter[str] = Counter()
+    dates: list[str] = []
+    for scrobble in snapshot.scrobbles:
+        if not matches(scrobble):
+            continue
+        track = _lookup(index, scrobble)
+        if track is None or track.get("canonical_track_id") not in ids:
+            continue
+        plays[track["canonical_track_id"]] += 1
+        stamp = scrobble.get("scrobbled_at") or ""
+        try:
+            date = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        dates.append(stamp)
+        monthly[date.strftime("%Y-%m")] += 1
+        yearly[str(date.year)] += 1
+
+    series: list[list] = []
+    if monthly:
+        year, month = map(int, min(monthly).split("-"))
+        end = max(monthly)
+        while f"{year:04d}-{month:02d}" <= end:
+            period = f"{year:04d}-{month:02d}"
+            series.append([period, monthly[period]])
+            year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    first, last = (min(dates), max(dates)) if dates else (None, None)
+    last_day = datetime.fromisoformat(last.replace("Z", "+00:00")).date() if last else None
+    peak = max(yearly, key=lambda y: (yearly[y], y)) if yearly else None  # later year on a tie, as Forgotten does
+    return {
+        "total": sum(plays.values()),
+        "first": first,
+        "last": last,
+        "days_since_last": (datetime.now(timezone.utc).date() - last_day).days if last_day else None,
+        "peak": {"period": peak, "plays": yearly[peak] if peak else 0},
+        "monthly": series,
+        "yearly": dict(sorted(yearly.items())),
+    }, plays
+
+
+def track_history(id: str, window: Optional[str] = None) -> Optional[dict]:
+    snap = get_snapshot()
+    tracks, by_album = _detail_catalog(snap)
+    track = tracks.get(id)
+    if track is None:
+        return None
+    history, _ = _history(snap, {id}, window)
+    return {
+        "track": track.get("track") or "",
+        "artist": track.get("artist") or "",
+        "album": track.get("album") or "",
+        "artwork_url": track.get("artwork_url") or _cover(by_album.get(_album_id(track), [])),
+        **history,
+    }
+
+
+def album_history(id: str, window: Optional[str] = None) -> Optional[dict]:
+    snap = get_snapshot()
+    _, by_album = _detail_catalog(snap)
+    rows = by_album.get(id)
+    if rows is None:
+        return None
+    history, plays = _history(snap, {t["canonical_track_id"] for t in rows}, window)
+    tracks = [
+        {
+            "id": t["canonical_track_id"],
+            "track": t.get("track") or "",
+            "plays": plays[t["canonical_track_id"]],
+        }
+        for t in rows
+    ]
+    tracks.sort(key=lambda t: (-t["plays"], t["id"]))
+    return {
+        "track": "",
+        "artist": rows[0]["artist"].strip(),
+        "album": rows[0]["album"].strip(),
+        "artwork_url": _cover(rows),
+        **history,
+        "spread": _album_spread([t["plays"] for t in tracks]),
+        "tracks": tracks,
+    }
+
+
+def artist_trajectory(top: int = 15, window: Optional[str] = None) -> dict[str, Any]:
+    snap = get_snapshot()
+    matches = window_predicate(window)
+    tracks = _window_tracks(snap, matches)
+    scrobbles = [s for s in snap.scrobbles if matches(s)]
 
     artist_plays: Counter[str] = Counter()
     artist_display: dict[str, str] = {}
@@ -465,8 +677,10 @@ def artist_trajectory(top: int = 15) -> dict[str, Any]:
     return {"data": data}
 
 
-def top_items(dim: str = "artists", n: int = 20) -> list[dict]:
-    tracks = get_tracks()
+def top_items(
+    dim: str = "artists", n: int = 20, window: Optional[str] = None,
+) -> list[dict]:
+    tracks = _window_tracks(get_snapshot(), window_predicate(window))
     if dim == "artists":
         plays: Counter[str] = Counter()
         for t in tracks:
@@ -488,8 +702,9 @@ def top_items(dim: str = "artists", n: int = 20) -> list[dict]:
     ]
 
 
-def audio_features() -> dict[str, Any]:
-    tracks = get_tracks()
+def audio_features(window: Optional[str] = None) -> dict[str, Any]:
+    """Feature distributions for library tracks played in ``window``, once each."""
+    tracks = _window_tracks(get_snapshot(), window_predicate(window))
     af_tracks = [t for t in tracks if t.get("audio_features")]
 
     feat_values: dict[str, list[float]] = defaultdict(list)
@@ -518,9 +733,11 @@ def audio_features() -> dict[str, Any]:
     }
 
 
-def saturation() -> list[dict]:
+def saturation(window: Optional[str] = None) -> list[dict]:
+    """Stored curation tiers for library tracks played in ``window``."""
+    tracks = _window_tracks(get_snapshot(), window_predicate(window))
     counts: Counter[str] = Counter()
-    for t in get_tracks():
+    for t in tracks:
         tier = t.get("saturation_tier")
         key = str(tier) if tier is not None else "unranked"
         counts[key] += 1
@@ -539,20 +756,22 @@ _TAG_GRAPH_FIELDS: frozenset[str] = frozenset(
 
 
 def forgotten_favorites(
-    top: int = 30, min_peak: int = 5, recent_years: int = 2
+    top: int = 30, min_peak: int = 5, recent_years: int = 2,
+    window: Optional[str] = None,
 ) -> list[dict]:
     """Tracks whose best calendar year (later on a tie) has ``>= min_peak`` plays,
     falls before the recent window, and is at least twice the window's plays.
 
-    The window is the last ``recent_years`` calendar years ending at the latest
-    scrobble's year, not today's. Score = ``peak_plays / max(recent_plays, 1)``,
-    sorted by score then peak plays. ``silence_days`` runs to ``as_of``. The
-    Forgotten Favorites page states this rule: change both together.
+    The recent period ends at the full history's latest scrobble year.
+    ``window`` restricts counted plays without moving that anchor. Score is
+    ``peak_plays / max(recent_plays, 1)``, sorted by score then peak plays.
+    ``silence_days`` runs to ``as_of``; keep the page's stated rule in sync.
     """
     from datetime import date
 
     snap = get_snapshot()
     scrobbles = snap.scrobbles
+    matches = window_predicate(window)
     if not scrobbles:
         return []
 
@@ -567,17 +786,16 @@ def forgotten_favorites(
         except ValueError:
             return None
 
-    # Resolve every scrobble through the shared alias-aware index instead of
-    # building a single-key map off the scrobble's own name fields — a play
-    # logged under a historical credit must fold into the same track's yearly
-    # counts as everything logged under the current one, not fork into a
-    # separate "forgotten" entry that never accumulates enough plays to show.
+    # Historical credits must join the current track or their yearly peaks split.
     index = _track_index(snap)
+    covers = _album_covers(snap)
     yearly: dict[str, Counter] = defaultdict(Counter)
     last_stamp: dict[str, str] = {}
     scrobble_labels: dict[str, dict] = {}
     track_info: dict[str, dict] = {}
     for s in scrobbles:
+        if not matches(s):
+            continue
         yr = s.get("year")
         if yr is None:
             continue
@@ -597,9 +815,10 @@ def forgotten_favorites(
     all_years = sorted({y for c in yearly.values() for y in c})
     if not all_years:
         return []
-    max_year = all_years[-1]
+    max_year = max(int(s["year"]) for s in scrobbles if s.get("year") is not None)
     recent_start = max_year - recent_years + 1
-    as_of = _day(max(last_stamp.values(), default=""))
+    as_of = _day(max((s.get("scrobbled_at") or "" for s in scrobbles
+                      if s.get("year") is not None), default=""))
 
     result: list[dict] = []
     for key, by_year in yearly.items():
@@ -626,8 +845,10 @@ def forgotten_favorites(
             continue  # no usable label in tracks or scrobbles — skip blank row
         result.append(
             {
+                "id": info.get("canonical_track_id"),  # opens the detail view (#140)
                 "artist": artist,
                 "track": track,
+                "artwork_url": info.get("artwork_url") or covers.get(_album_id(info)),
                 "release_year": info.get("release_year"),
                 "genres": (info.get("genres") or [])[:2],
                 "moods": (info.get("mood_tags") or [])[:2],
@@ -648,6 +869,16 @@ def forgotten_favorites(
 
     result.sort(key=lambda x: (-x["score"], -x["peak_plays"]))
     return result[:top]
+
+
+def _album_covers(snapshot: Snapshot) -> dict[str, str]:
+    """Album id -> first cover among its tracks, for rows whose own track has none."""
+    covers: dict[str, str] = {}
+    for t in snapshot.tracks:
+        aid = _album_id(t)
+        if aid and t.get("artwork_url"):
+            covers.setdefault(aid, t["artwork_url"])
+    return covers
 
 
 def tag_graph(
@@ -696,3 +927,135 @@ def tag_graph(
         if a in kept and b in kept
     ]
     return {"nodes": nodes, "edges": edges, "field": field, "min_count": min_count}
+
+
+def seasonal(season: str) -> dict[str, Any]:
+    """Seasonal habits and recurring favorites over the full scrobble history."""
+    snap = get_snapshot()
+    index = _track_index(snap)
+    total = 0
+    days, baseline_days = set(), set()
+    hours, baseline_hours = [0] * 24, [0] * 24
+    dow, baseline_dow = [0] * 7, [0] * 7
+    counts: Counter = Counter()
+    year_counts: Counter = Counter()
+    year_artists = defaultdict(Counter)
+    track_years = defaultdict(set)
+    tracks = {}
+    first = {}
+    selected = {name: Counter() for name in ("genres", "moods", "artists")}
+    baseline = {name: Counter() for name in selected}
+    season_artists: set[str] = set()
+    album_plays: Counter = Counter()
+    albums_seen: dict[str, dict] = {}
+    for s in snap.scrobbles:
+        month = s.get("month")
+        name = SEASON_BY_MONTH.get(month)
+        in_season = name == season
+        stamp = s.get("scrobbled_at") or ""
+        # Hours and days use the stored UTC buckets until #115.
+        hour, weekday = s.get("hour"), s.get("day_of_week")
+        if stamp:
+            baseline_days.add(stamp[:10])
+        if hour is not None and 0 <= hour < 24:
+            baseline_hours[hour] += 1
+        if weekday is not None and 0 <= weekday < 7:
+            baseline_dow[weekday] += 1
+        if in_season:
+            total += 1
+            if stamp:
+                days.add(stamp[:10])
+            if hour is not None and 0 <= hour < 24:
+                hours[hour] += 1
+            if weekday is not None and 0 <= weekday < 7:
+                dow[weekday] += 1
+            year = _season_year(s.get("year"), month)
+            if year is not None:
+                year_counts[year] += 1
+        track = _lookup(index, s)
+        if in_season:
+            # Matched plays use the track's artist (aliases resolved); unmatched ones still count.
+            who = ((track or {}).get("artist") or s.get("artist") or "").strip().lower()
+            if who:
+                season_artists.add(who)
+        if track is None:
+            continue
+        key = _name_key(track)
+        tracks[key] = track
+        if stamp and (key not in first or stamp < first[key][0]):
+            first[key] = (stamp, name)
+        artist = track.get("artist") or ""
+        tags = {
+            "genres": track.get("genres") or [],
+            "moods": track.get("mood_tags") or [],
+            "artists": [artist] if artist else [],
+        }
+        for field, names in tags.items():
+            for tag in set(names):
+                if tag:
+                    baseline[field][tag] += 1
+                    if in_season:
+                        selected[field][tag] += 1
+        if in_season:
+            counts[key] += 1
+            album_id = _album_id(track)
+            if album_id:
+                album_plays[album_id] += 1
+                albums_seen.setdefault(album_id, {"rows": [], "album": track["album"].strip(),
+                                                  "artist": track["artist"].strip()})["rows"].append(track)
+            if year is not None:
+                track_years[key].add(year)
+                if artist:
+                    year_artists[year][artist] += 1
+
+    all_plays = len(snap.scrobbles)
+    scale = total / all_plays if all_plays else 0.0
+    defining = {}
+    rest_plays = all_plays - total
+    for field, values in selected.items():
+        # Against the rest of the year, not all of it: the season's own plays would dilute the lift.
+        # 0.5 floor: a tag never heard outside the season gets a large finite lift, not a division by zero.
+        rows = [
+            {"name": name, "plays": plays,
+             "lift": (plays / total) / (max(baseline[field][name] - plays, 0.5) / rest_plays)
+             if rest_plays else 1.0}
+            for name, plays in values.items() if plays >= 10
+        ]
+        rows.sort(key=lambda r: (-r["lift"], -r["plays"], r["name"]))
+        defining[field] = rows[:6]
+
+    def track_row(key):
+        track = tracks[key]
+        return {"id": track.get("canonical_track_id"), "track": track.get("track") or "",
+                "artist": track.get("artist") or "", "plays": counts[key]}
+
+    ranked = sorted(counts, key=lambda key: (-counts[key], key))
+    top_albums = [
+        {"id": aid, "album": albums_seen[aid]["album"], "artist": albums_seen[aid]["artist"],
+         "plays": album_plays[aid], "artwork_url": _cover(albums_seen[aid]["rows"])}
+        for aid in sorted(album_plays, key=lambda a: (-album_plays[a], a))[:10]
+    ]
+    staples = sorted(
+        (key for key in counts if len(track_years[key]) >= 3),
+        key=lambda key: (-len(track_years[key]), -counts[key], key),
+    )
+    years = []
+    for year, plays in sorted(year_counts.items()):
+        artists = year_artists[year]
+        years.append({
+            "label": f"{year - 1}\u2013{str(year)[-2:]}" if season == "winter" else str(year),
+            "season_year": year, "plays": plays,
+            "top_artist": min(artists, key=lambda a: (-artists[a], a)) if artists else None,
+        })
+    return {
+        "season": season, "total": total, "share": scale,
+        "active_days": len(days), "plays_per_day": total / len(days) if days else 0.0,
+        "baseline_plays_per_day": all_plays / len(baseline_days) if baseline_days else 0.0,
+        "artists": len(season_artists),
+        "discoveries": sum(name == season for _, name in first.values()),
+        "years": years, "hours": hours, "baseline_hours": [n * scale for n in baseline_hours],
+        "dow": dow, "baseline_dow": [n * scale for n in baseline_dow],
+        "defining": defining, "top_tracks": [track_row(key) for key in ranked[:20]],
+        "top_albums": top_albums,
+        "staples": [dict(track_row(key), years=sorted(track_years[key])) for key in staples[:12]],
+    }

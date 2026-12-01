@@ -29,7 +29,7 @@
   --track-bg:  #1e1e28;
 
   /* Season identity — one definition, used by the Overview "Seasons of
-     listening" tiles (.season) and the Seasonal page cards (.season-card).
+     listening" tiles (.season) and the Seasonal page's cards (.season-page .card).
      The .season-<key> classes below bind one of these to --season, so every
      surface reads the season colour from the same place. */
   --season-winter: #5b9dff;
@@ -61,7 +61,8 @@
    ============================================================ */
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
-html, body { overflow-x: hidden; }
+/* clip, not hidden: hidden on html+body stops iOS panning a pinch-zoomed page (#143). */
+body { overflow-x: clip; }
 body {
   background: var(--bg);
   background-image: var(--bg-grad);
@@ -118,6 +119,7 @@ a { color: inherit; }
 }
 .appbar-meta .pill-live.real { color: var(--good); border-color: color-mix(in oklab, var(--good) 40%, var(--line)); }
 .appbar-meta .pill-live.loading { color: var(--accent); border-color: color-mix(in oklab, var(--accent) 40%, var(--line)); animation: pill-pulse 1.2s ease-in-out infinite; }
+.appbar-sync { font-size: 11px; white-space: nowrap; }
 @keyframes pill-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
 .appbar-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 
@@ -203,6 +205,8 @@ a { color: inherit; }
   border: 0; cursor: pointer; transition: opacity .15s;
 }
 .sync-card .btn-sync { margin-top: 18px; }
+.sync-card + .sync-card { margin-top: 18px; }
+.sync-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
 .btn-sync:hover { opacity: .88; }
 .btn-sync:disabled { opacity: .45; cursor: default; }
 .btn-sync svg { width: 16px; height: 16px; }
@@ -218,9 +222,10 @@ a { color: inherit; }
 @media (max-width: 768px) {
   .appbar { height: auto; padding: 10px 14px; gap: 8px 12px; flex-wrap: wrap; }
   .appbar-meta { display: none; }
-  /* keep the title on its own row; drop the search + buttons to a full-width
-     second row so the brand is no longer crushed/hidden by the actions */
-  .appbar-brand { flex: 1 1 auto; }
+  .appbar-meta.has-sync { display: flex; flex-wrap: nowrap; gap: 5px; margin-left: auto; }
+  .appbar-meta .appbar-counts { display: none; }
+  .appbar-meta .pill-live { padding-inline: 5px; white-space: nowrap; }
+  .appbar-brand { flex: 1 1 auto; flex-wrap: wrap; gap: 6px; }
   .appbar-actions { width: 100%; gap: 8px; }
   .appbar-actions .btn { white-space: nowrap; flex-shrink: 0; }
   .appbar-actions .search { flex: 1 1 auto; min-width: 0; }
@@ -231,12 +236,16 @@ a { color: inherit; }
              padding: 8px; overflow-x: auto; overflow-y: hidden;
              border-right: 0; border-bottom: var(--card-border); }
   .sidenav { flex-direction: row; padding: 0; gap: 2px; }
-  .sidenav-section { display: none; }
+  /* the strip keeps its grouping as thin dividers between sections (#146) */
+  .sidenav-section { flex: none; width: 1px; padding: 0; margin: 8px 6px; font-size: 0; background: var(--line); }
+  .sidenav-section:first-child { display: none; }
   .sidenav-item { white-space: nowrap; padding: 8px 12px; font-size: 12.5px;
                   border-right: 0; border-bottom: 2px solid transparent; }
   .sidenav-item.active { border-right: 0; border-bottom-color: transparent; }
   .nav-marker { top: auto; left: 0; right: 0; bottom: 0; width: auto; height: 2px; }
-  .main-content { padding: 16px 16px 70px; }
+  /* width: auto margins in the column layout shrink-wrap this to its content, so
+     one wide table widened the whole page (#143). */
+  .main-content { width: 100%; padding: 16px 16px 70px; }
 }
 
 .btn {
@@ -299,6 +308,9 @@ section.block { margin-bottom: 16px; }
 .card-head.norule { border-bottom: 0; padding-bottom: 0; }
 .card-title { font-family: var(--font-display); font-weight: var(--display-weight); letter-spacing: var(--display-spacing); text-transform: var(--display-transform); font-size: 19px; color: var(--text); margin: 0; white-space: nowrap; }
 .card-meta { font-family: var(--font-mono); font-size: 11px; color: var(--muted-s); letter-spacing: .04em; text-transform: uppercase; text-align: right; flex-shrink: 1; }
+/* right-hand cluster of a card-head: a seg control plus its meta. Must be able to
+   shrink, or a long seg row pushes past the card on a phone (#139). */
+.card-tools { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 
 /* ============================================================
    Ranked horizontal bars (top artists / tags)
@@ -347,7 +359,7 @@ section.block { margin-bottom: 16px; }
 .dowrow .dfill { height: 100%; background: var(--accent); border-radius: var(--bar-radius); background-image: var(--bar-texture); transition: width .5s; }
 .dowrow .dval { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-2); font-variant-numeric: tabular-nums; min-width: 42px; text-align: right; }
 
-/* `.season` (Overview tiles) and `.season-card` (Seasonal page) are different
+/* `.season` (Overview tiles) and `.season-page` (Seasonal tabs) are different
    components; this is the one thing they share. */
 .season-winter { --season: var(--season-winter); }
 .season-spring { --season: var(--season-spring); }
@@ -440,6 +452,19 @@ section.block { margin-bottom: 16px; }
 .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
 .slicer-note { font-size: 12px; color: var(--muted-s); flex-basis: 100%; text-align: center; }
 .slicer-note b { color: var(--text-2); font-weight: 600; }
+/* Phone-only timeframe entry point: a floating chip that opens the slicer as a sheet (#59). */
+.tf-chip { display: none; }
+.sheet-scrim { position: fixed; inset: 0; z-index: 9996; display: flex; align-items: flex-end; background: color-mix(in oklab, var(--bg) 60%, transparent); backdrop-filter: blur(4px); animation: fadein .16s ease; }
+.sheet { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 18px 14px calc(18px + env(safe-area-inset-bottom)); background: var(--panel); border-top: var(--card-border); border-radius: var(--radius) var(--radius) 0 0; box-shadow: 0 -20px 60px -20px rgba(0,0,0,.8); }
+@media (max-width: 768px) {
+  .slicer-full:not(.keep) { display: none; }
+  .tf-chip { position: fixed; right: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 60; display: inline-flex; align-items: center; gap: 7px;
+             appearance: none; cursor: pointer; font-family: var(--font-body); font-size: 13px; font-weight: 600; color: var(--accent-ink);
+             background: var(--accent); border: 0; border-radius: var(--radius-pill); padding: 10px 15px; box-shadow: 0 10px 30px -8px rgba(0,0,0,.8); }
+  .tf-chip svg { width: 15px; height: 15px; }
+  /* still tappable on pages that ignore the range, so the sheet can say why */
+  .tf-chip.ignored { background: var(--panel-hi); color: var(--text-2); border: var(--card-border); }
+}
 
 /* ============================================================
    Explorer actions (shuffle / legend)
@@ -519,6 +544,7 @@ table.tracks tbody tr { transition: background .12s; }
 table.tracks tbody tr:hover { background: var(--panel-2); }
 .td-track { font-weight: 600; color: var(--text); }
 .td-artist { color: var(--text-2); }
+.td-sub { display: none; font-weight: 400; font-size: 12px; color: var(--muted-s); margin-top: 2px; cursor: pointer; }
 .td-year { font-family: var(--font-mono); color: var(--muted-s); font-variant-numeric: tabular-nums; }
 .td-plays { font-family: var(--font-mono); font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; text-align: right; }
 .cellmoods { display: flex; gap: 5px; flex-wrap: wrap; }
@@ -583,6 +609,11 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
   .slicer { gap: 10px; }
   .seg { width: 100%; flex-wrap: wrap; justify-content: stretch; }
   .seg button { flex: 1 1 auto; min-width: max-content; padding: 8px 12px; text-align: center; }
+  /* Genres, Year and Data are the first to go, and the artist moves under the
+     track name, so #, Track, Moods and Plays fit a phone without side-scrolling. */
+  table.tracks .col-wide, table.tracks .col-artist { display: none; }
+  table.tracks .td-sub { display: block; }
+  table.tracks tbody td { padding: 9px 8px; }
 }
 
 /* density (tweak) */
@@ -636,7 +667,7 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
   .dowrow.clickable:hover .dfill { filter: brightness(1.18); }
   .season.clickable:hover { border-color: var(--faint-line); transform: translateY(-2px); }
   /* The banner is always on, so hover brightens it rather than revealing it. */
-  .season-card:hover::after { filter: brightness(1.3); box-shadow: 0 0 14px 0 var(--season, var(--accent)); }
+  .season-page .card:hover::after { filter: brightness(1.3); box-shadow: 0 0 14px 0 var(--season, var(--accent)); }
 }
 
 /* drill-down panel */
@@ -678,60 +709,82 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
 .rh-tick { fill: var(--muted-s); font-family: var(--font-mono); font-size: 9px; letter-spacing: .04em; }
 
 /* audio-feature extremes (top/bottom tracks per feature) */
-.afx-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }
+.afx-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 26px; }
 .afx-col-title { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted-s); font-weight: 600; margin-bottom: 12px; }
 .afx-scroll { max-height: 560px; overflow-y: auto; padding-right: 8px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .afx-scroll::-webkit-scrollbar { width: 8px; }
 .afx-scroll::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
 .afx-scroll::-webkit-scrollbar-track { background: transparent; }
 .afx-rows { display: flex; flex-direction: column; gap: 10px; }
-.afx-row { display: grid; grid-template-columns: 18px 1fr 64px auto; align-items: center; gap: 10px; }
+.afx-item { min-width: 0; }
+.afx-row { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: center; gap: 4px 10px; cursor: pointer; padding: 6px 0; list-style: none; }
+.afx-row::-webkit-details-marker { display: none; }
+.afx-row:focus-visible, .afx-help > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.afx-item[open] .afx-row { background: var(--track-bg); }
+.afx-meta { grid-column: 2; grid-row: 1; min-width: 0; }
+.afx-row .afx-val { grid-column: 2; text-align: left; }
+.afx-row .afx-bar { grid-column: 2; }
 .afx-rank { font-family: var(--font-mono); font-size: 11px; color: var(--faint); text-align: right; font-weight: 600; }
-.afx-meta { min-width: 0; }
-.afx-track { font-size: 12.5px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.afx-artist { font-size: 11px; color: var(--muted-s); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.afx-bar { height: 7px; background: var(--track-bg); border-radius: var(--bar-radius); overflow: hidden; }
-.afx-bar > span { display: block; height: 100%; border-radius: var(--bar-radius); transition: width .5s cubic-bezier(.2,.7,.2,1); }
+.afx-track { display: block; font-size: 12.5px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.afx-artist { display: block; font-size: 11px; color: var(--muted-s); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.afx-bar { position: relative; height: 5px; margin: 4px 3px; background: var(--track-bg); border-radius: var(--bar-radius); }
+.afx-bar > span { position: absolute; width: 3px; height: 9px; top: -2px; transform: translateX(-50%); border-radius: 2px; }
 .afx-val { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-2); font-variant-numeric: tabular-nums; font-weight: 600; min-width: 30px; text-align: right; }
+.afx-unusual { display: block; color: var(--warn); font-size: 10.5px; overflow-wrap: anywhere; }
+.afx-row .afx-unusual { grid-column: 2; }
 
-/* seasonal favorites */
-.seasonal-grid { gap: 16px; }
-.season-card { position: relative; overflow: hidden; }
+.afx-help { border-bottom: 1px solid var(--line); margin-bottom: 16px; padding-bottom: 12px; font-size: 12px; line-height: 1.6; color: var(--muted-s); }
+.afx-help > summary { cursor: pointer; color: var(--text-2); font-weight: 600; padding: 8px 0; }
+.afx-help-body { overflow-wrap: anywhere; }
+.afx-help ul { margin: 6px 0 12px; padding-left: 18px; }
+.afx-help li { margin-bottom: 8px; }
+.afx-example { color: var(--text-2); }
+.afx-help p, .afx-detail p { margin: 8px 0; }
+.afx-quadrant { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); max-width: 460px; }
+.afx-quadrant > div { padding: 8px; background: var(--panel); }
+.afx-quadrant .afx-quadrant-axis { grid-column: 1 / -1; color: var(--text-2); }
+.afx-quadrant strong, .afx-quadrant span { display: block; }
+.afx-quadrant strong { color: var(--text-2); }
+.afx-reading { font-size: 11.5px; line-height: 1.6; color: var(--muted-s); margin: 0 0 16px; }
+.afx-detail { padding: 8px 0 8px 32px; font-size: 11.5px; line-height: 1.6; color: var(--muted-s); overflow-wrap: anywhere; }
+.afx-detail-name { color: var(--text-2); }
+.afx-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+.afx-values dt { color: var(--muted-s); }
+.afx-values dd { margin: 0; color: var(--text-2); font-variant-numeric: tabular-nums; }
+
+/* seasonal tabs (#144): each card carries the season's colour banner */
+.season-page .card { position: relative; overflow: hidden; }
+.season-page .season-album { grid-template-columns: 34px minmax(0, 1fr) auto; }
+.season-page .season-staples { grid-column: 1 / -1; }
 /* The banner sits on ::after, not ::before: ::before is the app-wide cursor
    spotlight (`.card::before`, further down). Sharing one pseudo-element made
    the cascade resolve per-property — the banner won `background`, the
    spotlight's `opacity: 0` stayed — so the spotlight never drew and the
    banner only appeared once `.lit` flipped the opacity on hover. */
-.season-card::after {
+.season-page .card::after {
   content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px;
   z-index: 1; pointer-events: none;
   background: linear-gradient(90deg, var(--season, var(--accent)), transparent);
   transition: box-shadow .22s ease, filter .22s ease;
 }
-.season-glyph { font-size: 15px; opacity: .8; margin-left: 4px; }
 .season-sub { font-family: var(--font-mono); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted-s); font-weight: 600; margin: 16px 0 8px; }
 .season-sub:first-of-type { margin-top: 4px; }
 .season-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .season-chips .tagchip { cursor: default; padding: 4px 9px; font-size: 12px; }
-/* Equal rows keep the four cards one height whatever each season holds. */
-.seasonal-grid { grid-auto-rows: 1fr; }
-/* Five and a half rows: the cut-off row and the fade both read as "scroll". */
-.mini-tl { margin-top: 2px; max-height: 278px; overflow-y: auto; overscroll-behavior: contain;
-           scrollbar-width: thin; scrollbar-color: var(--line) transparent; border-radius: var(--radius-sm); }
-.mini-tl::-webkit-scrollbar { width: 6px; }
-.mini-tl::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
-.mini-tl:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+.season-hero { font-size: 15px; line-height: 1.55; color: var(--text-2); text-align: center; max-width: 640px; margin: 0 auto 18px; }
+.season-hero b { color: var(--season, var(--accent)); font-weight: 700; }
+.season-page .seg button[aria-pressed="true"] { background: var(--season, var(--accent)); color: #0b0b10; }
+.season-chart { width: 100%; height: 240px; }
+.season-chart.short { height: 200px; }
+.season-defining { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.season-defining .season-sub { margin-top: 0; }
+.season-foot { font-size: 11.5px; color: var(--faint); text-align: center; margin: 4px 0 0; }
+.trk.clickable { cursor: pointer; border-radius: var(--radius-sm); }
+.trk.clickable:hover { background: var(--panel-2); }
+@media (max-width: 720px) { .season-defining { grid-template-columns: 1fr; } }
 /* Same ring for the keyboard-reachable chart targets and the selects (#119). */
 [role="button"]:focus-visible, table.tracks thead th[tabindex]:focus-visible,
 .fb-sort select:focus-visible, .fb-yr:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
-.mini-tl.more-below { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 44px), transparent);
-                      mask-image: linear-gradient(to bottom, #000 calc(100% - 44px), transparent); }
-.mini-tl.more-above { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px);
-                      mask-image: linear-gradient(to bottom, transparent, #000 28px); }
-.mini-tl.more-above.more-below { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 44px), transparent);
-                                 mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 44px), transparent); }
-.mini-tl .trk { padding: 6px 4px; }
-.mini-tl .trk-plays .mini { width: 44px; }
 
 /* artist picker */
 /* Trajectory series colours, one per picker slot; the chart reads them as
@@ -772,7 +825,8 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
 .album-row:last-child { border-bottom: 0; }
 .album-row:hover { background: var(--panel-2); border-radius: var(--radius-sm); }
 .album-rank { font-family: var(--font-mono); font-size: 11px; color: var(--faint); text-align: right; font-weight: 600; }
-.album-art { width: 44px; height: 44px; border-radius: 8px; display: grid; place-items: center; font-family: var(--font-display); font-weight: 700; font-size: 19px; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.4); flex-shrink: 0; box-shadow: 0 4px 12px -6px rgba(0,0,0,.7); }
+.album-art { width: 44px; height: 44px; border-radius: 8px; overflow: hidden; display: grid; place-items: center; font-family: var(--font-display); font-weight: 700; font-size: 19px; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.4); flex-shrink: 0; box-shadow: 0 4px 12px -6px rgba(0,0,0,.7); }
+.album-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .album-meta { min-width: 0; }
 .album-name { font-size: 14px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .album-artist { font-size: 11.5px; color: var(--muted-s); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
@@ -805,6 +859,7 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
 @media (max-width: 768px) {
   .card-head { flex-wrap: wrap; }
   .card-meta { text-align: left; }
+  .card-tools { width: 100%; justify-content: flex-start; }
   .echart-wrap.tall { min-height: 460px; }
   .drill-cols { grid-template-columns: 1fr; gap: 18px; }
   .afx-grid { grid-template-columns: 1fr; gap: 18px; }
@@ -818,7 +873,8 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
 .ff-list { display: flex; flex-direction: column; }
 .ff-row {
   display: grid;
-  grid-template-columns: 28px 46px 1fr 140px 64px;
+  grid-template-columns: 28px 42px 1fr 140px 76px;
+  grid-template-areas: "rank art info spark drop";
   align-items: center;
   gap: 14px; padding: 10px 6px;
   border-bottom: 1px solid var(--line-soft);
@@ -828,14 +884,6 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
 .ff-row:hover { background: var(--panel-2); border-radius: var(--radius-sm); }
 
 .ff-rank { font-family: var(--font-mono); font-size: 11px; color: var(--faint); text-align: right; font-weight: 600; }
-
-.ff-art {
-  width: 46px; height: 46px; border-radius: 9px;
-  display: grid; place-items: center; flex-shrink: 0;
-  font-family: var(--font-display); font-weight: 700; font-size: 15px;
-  color: rgba(255,255,255,.88); text-shadow: 0 1px 4px rgba(0,0,0,.5);
-  box-shadow: 0 4px 14px -6px rgba(0,0,0,.7);
-}
 
 .ff-info { min-width: 0; }
 .ff-track { font-size: 14px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
@@ -874,28 +922,34 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
   border-color: color-mix(in oklab, var(--mood, var(--line-soft)) 38%, var(--line-soft));
 }
 
-.ff-spark-wrap { display: flex; flex-direction: column; gap: 6px; }
-.ff-spark-legend { display: flex; gap: 10px; }
-.ff-spark-legend span { font-family: var(--font-mono); font-size: 9.5px; color: var(--faint); }
-.ff-spark-legend span:first-child { color: color-mix(in oklab, var(--accent) 65%, var(--muted-s)); }
+.ff-rank { grid-area: rank; }
+.ff-row > .album-art { grid-area: art; }
+.ff-info { grid-area: info; }
+.ff-spark-wrap { grid-area: spark; display: flex; }
 
-.ff-score { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
-.ff-score-val {
-  font-family: var(--font-display); font-weight: 700; font-size: 22px;
-  background: linear-gradient(135deg, var(--accent), color-mix(in oklab, var(--accent) 55%, var(--bad)));
-  -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
-  letter-spacing: -.02em; line-height: 1;
-}
-.ff-score-lab { font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted-s); font-weight: 600; }
+/* Then -> now: peak-year plays in accent, recent plays dimmed, labels under each. */
+.ff-drop { grid-area: drop; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.ff-drop-nums { display: flex; align-items: baseline; gap: 5px; font-family: var(--font-display); font-weight: 700; line-height: 1; }
+.ff-then { font-size: 22px; color: var(--accent); }
+.ff-arrow { font-size: 13px; color: var(--faint); }
+.ff-now { font-size: 16px; color: var(--muted-s); }
+.ff-drop-lab { display: flex; gap: 14px; font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .06em; color: var(--faint); }
+
+/* One-line key matching the sparkline colours. */
+.ff-key { display: flex; gap: 16px; margin: 0 0 12px; font-size: 11.5px; color: var(--muted-s); }
+.ff-key span { display: inline-flex; align-items: center; gap: 6px; }
+.ff-key i { display: inline-block; width: 8px; height: 12px; border-radius: 2px; }
+.ff-key-peak { background: var(--accent); }
+.ff-key-now { background: var(--faint-line); opacity: .5; }
 
 /* forgotten favorites responsive */
 @media (max-width: 1100px) {
-  .ff-row { grid-template-columns: 26px 42px 1fr 120px 56px; gap: 10px; }
+  .ff-row { grid-template-columns: 26px 42px 1fr 120px 70px; gap: 10px; }
 }
 @media (max-width: 768px) {
-  .ff-row { grid-template-columns: 22px 36px 1fr auto; gap: 10px; }
-  .ff-spark-wrap { display: none; }
-  .ff-score-val { font-size: 18px; }
+  /* The sparkline moves under the track info instead of disappearing. */
+  .ff-row { grid-template-columns: 22px 42px 1fr auto; grid-template-areas: "rank art info drop" ". . spark spark"; gap: 6px 10px; }
+  .ff-then { font-size: 19px; }
 }
 
 /* ============================================================
@@ -1109,4 +1163,51 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
      belt-and-braces for a preference flipped mid-flight. */
   .ambient-sprites { display: none; }
   ::view-transition-group(*) { animation: none !important; }
+}
+
+/* ---------- track / album detail (detail.jsx, #140) ---------- */
+.detail { width: min(640px, 100%); }
+.detail-heading { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.detail-heading-text { min-width: 0; }
+.detail .modal-x { flex-shrink: 0; }
+.detail-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.detail-sub { font-size: 12.5px; color: var(--muted-s); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.detail-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); gap: 10px; }
+.detail-stat { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; background: var(--panel-2); border: var(--card-border); border-radius: var(--radius-sm); min-width: 0; }
+.detail-stat-label { font-size: 11px; color: var(--muted-s); }
+.detail-stat-val { font-family: var(--font-display); font-size: 19px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.detail-stat-val.detail-date { font-size: 16px; white-space: normal; overflow-wrap: anywhere; }
+.detail-stat-sub { font-size: 11px; color: var(--muted-s); }
+.detail-chart { width: 100%; height: 210px; }
+.detail-tracks { display: flex; flex-direction: column; gap: 6px; }
+.detail-track { display: grid; grid-template-columns: 1fr 90px 36px; gap: 10px; align-items: center; font-size: 13px; }
+.detail-track-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
+.detail-track .mini { height: 6px; background: var(--track-bg); border-radius: var(--bar-radius); overflow: hidden; display: block; }
+.detail-track .mini span { display: block; height: 100%; background: var(--accent); }
+.detail-track .pc { text-align: right; color: var(--text-2); }
+.detail-note { font-size: 11px; color: var(--faint); }
+.album-row.clickable, .ff-row.clickable { cursor: pointer; }
+.album-row.clickable:hover, .ff-row.clickable:hover { background: var(--panel-2); }
+.linkish { cursor: pointer; }
+.linkish:hover { text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 768px) {
+  /* full-screen sheet on a phone */
+  .detail-scrim { padding: 0; align-items: stretch; }
+  .detail { width: 100%; max-height: none; height: 100%; border-radius: 0; }
+}
+
+/* search suggestions under the app-bar search */
+.search-pop { position: absolute; top: calc(100% + 6px); left: 0; right: 0; min-width: 280px; z-index: 80; max-height: 70vh; overflow: auto;
+  background: var(--panel); border: var(--card-border); border-radius: var(--radius-sm); box-shadow: 0 20px 50px -16px rgba(0,0,0,.85); padding: 6px; }
+.search-group { font-size: 11px; color: var(--muted-s); padding: 8px 10px 4px; }
+.search-hit { appearance: none; width: 100%; display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 10px; text-align: left;
+  background: transparent; border: 0; border-radius: var(--radius-sm); padding: 7px 10px; cursor: pointer; color: var(--text); font-family: var(--font-body); }
+.search-hit:hover, .search-hit:focus-visible { background: var(--panel-2); }
+.search-hit > .album-art { grid-area: 1 / 1 / span 2; font-size: 14px; align-self: center; }
+.search-hit-main { grid-area: 1 / 2; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.search-hit-sub { grid-area: 2 / 2; font-size: 11.5px; color: var(--muted-s); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.search-hit-n { grid-row: 1 / span 2; grid-column: 3; align-self: center; font-size: 12px; color: var(--text-2); }
+.search-empty { padding: 10px; font-size: 12.5px; color: var(--muted-s); }
+@media (max-width: 768px) {
+  .search-pop { min-width: 0; }
 }

@@ -24,12 +24,14 @@ DISPLAY_COLUMNS: list[str] = [
 # the chart/explorer components). /tracks.min.jsonl projects to this set to shrink
 # the first-paint payload; tracks.jsonl and /api/* still carry every field.
 MIN_TRACK_FIELDS: tuple[str, ...] = (
+    "canonical_track_id",  # opens the track detail view (#140)
     "artist", "track", "album", "release_year",
     "genres", "lastfm_tags", "discogs_styles",
     "mood_tags", "mood_source", "mood_confidence",
     "play_count", "peak_year",
     "first_scrobbled", "last_scrobbled",
     "apple_music_available", "enrichment_sources", "saturation_tier", "playlists",
+    "artwork_url",
     # join keys for the client-side scrobble cross-join — identity_aliases lets
     # the browser join a scrobble logged under a historical artist credit the
     # same way app.metrics._track_index() does server-side (F-03). Pruned by
@@ -37,10 +39,10 @@ MIN_TRACK_FIELDS: tuple[str, ...] = (
     "artist_normalized", "track_normalized", "identity_aliases",
 )
 
-# Charted client-side. The rest (tempo, loudness, …) stay server-side in
-# /api/audio-features.
+# Keep provenance and raw inputs so the client can explain feature rankings.
 _MIN_AUDIO_FEATURES: tuple[str, ...] = (
     "energy", "valence", "danceability", "acousticness",
+    "source", "tempo", "loudness", "mode",
 )
 
 

@@ -469,12 +469,18 @@ class TestTracksMinJsonl:
         assert row["artist"] == "Portishead"
         assert row["audio_features"] == {
             "energy": 0.4, "valence": 0.2, "danceability": 0.5, "acousticness": 0.6,
+            "tempo": 85.0, "loudness": -8.0,
         }
         # id-presence flags collapsed to booleans
         assert row["musicbrainz_id"] is False and row["spotify_id"] is False
         # trimmed fields must be absent
         for gone in ("enriched_at", "curation_state"):
             assert gone not in row
+
+    def test_explainer_inputs_survive_projection(self):
+        af = {"source": "reccobeats", "tempo": 124.0, "loudness": -5.0, "mode": 0}
+        assert project_min_track({"audio_features": af})["audio_features"] == af
+        assert project_min_track({"audio_features": {}})["audio_features"] == {}
 
     def test_conditional_304(self, client):
         etag = client.get("/tracks.min.jsonl").headers["etag"]
@@ -534,10 +540,24 @@ class TestProjectedIdentityAliases:
 
 
 class TestStaticCaching:
-    def test_static_assets_have_cache_control(self, client):
-        r = client.get("/index.html")
+    def test_unstamped_files_revalidate(self, client):
+        # index.html and the worker must never outlive a rebuild in a cache.
+        for path in ("/index.html", "/data-worker.js"):
+            r = client.get(path)
+            assert r.status_code == 200
+            assert r.headers["cache-control"] == "no-cache"
+
+    def test_stamped_assets_cache_for_good(self, client):
+        r = client.get("/themes.css?v=0123456789")
         assert r.status_code == 200
-        assert "max-age" in r.headers.get("cache-control", "")
+        assert "immutable" in r.headers["cache-control"]
+
+    def test_index_stamps_every_local_asset(self):
+        import re
+        from pathlib import Path
+        html = (Path(__file__).resolve().parent.parent / "web" / "index.html").read_text(encoding="utf-8")
+        local = re.findall(r'(?:src|href)="(?!https?:|//|data:|#)([^"]+)"', html)
+        assert local and all(re.search(r"\?v=[0-9a-f]{10}$", u) for u in local), local
 
 
 class TestMalformedRows:

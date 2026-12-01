@@ -11,6 +11,7 @@
 //   npm run dev       rebuild on save (watch web/*.jsx)
 import { transform } from "esbuild";
 import { readFile, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { watch } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,13 +24,15 @@ const SOURCES = [
   "charts.jsx",
   "explorer.jsx",
   "echarts-charts.jsx",
+  "detail.jsx",
   "dashboard.jsx",
 ];
 const OUT = join(WEB, "app.bundle.js");
 const TOP_FN = /^function\s+([A-Za-z0-9_$]+)\s*\(/gm;
 
 async function wrapFile(name) {
-  const src = await readFile(join(WEB, name), "utf8");
+  // CRLF -> LF: a Windows checkout (autocrlf) must build the same map CI does.
+  const src = (await readFile(join(WEB, name), "utf8")).replace(/\r\n/g, "\n");
   const names = [...src.matchAll(TOP_FN)].map((m) => m[1]);
   // Re-export every top-level function to window so later files can use it.
   const exports = names.map((n) => `window.${n}=${n};`).join("");
@@ -54,6 +57,24 @@ async function build() {
   const ms = (performance.now() - t0).toFixed(0);
   const kb = (Buffer.byteLength(result.code) / 1024).toFixed(1);
   console.log(`[build] web/app.bundle.js  ${kb} KB  (${ms} ms)`);
+  await stampIndex();
+}
+
+// Rewrites index.html's local src/href to `file?v=<content hash>`. The server
+// caches stamped URLs for good and revalidates the rest (app/main.py), so a new
+// build can never pair a cached old stylesheet with a new bundle.
+async function stampIndex() {
+  const path = join(WEB, "index.html");
+  const html = await readFile(path, "utf8");
+  const attr = /\b(src|href)="(?!https?:|\/\/|data:|#)([^"?]+)(?:\?v=[0-9a-f]+)?"/g;
+  const hashes = new Map();
+  for (const [, , file] of html.matchAll(attr)) {
+    // LF-normalized, so a Windows checkout stamps the same hash as CI.
+    const body = (await readFile(join(WEB, file), "utf8")).replace(/\r\n/g, "\n");
+    hashes.set(file, createHash("sha1").update(body).digest("hex").slice(0, 10));
+  }
+  const out = html.replace(attr, (_, a, file) => `${a}="${file}?v=${hashes.get(file)}"`);
+  if (out !== html) await writeFile(path, out);
 }
 
 await build();

@@ -20,9 +20,12 @@ function isoWeekKey(d) {
   return `${t.getUTCFullYear()}-W${_pad2(week)}`;
 }
 
+function seasonKey(year, month) {
+  return `${Number(year) + (Number(month) === 12 ? 1 : 0)}-${SEASON_BY_MONTH[month]}`;
+}
+
 function seasonKeyOf(d) {
-  const season = SEASON_BY_MONTH[d.getUTCMonth() + 1];
-  return `${d.getUTCFullYear()}-${season}`;
+  return seasonKey(d.getUTCFullYear(), d.getUTCMonth() + 1);
 }
 
 /* Timeframe anchor. Don't anchor on the wall clock alone: a library not synced
@@ -104,6 +107,31 @@ function anchorPeriodKey(tf) {
   }
 }
 
+/* The server's `window` string for a timeframe ("" = all time), in the grammar
+   app/metrics.py::window_predicate parses. Weeks have no key form there, so an
+   ISO week goes as its Monday–Sunday date range. */
+function windowParam(tf) {
+  const key = anchorPeriodKey(tf);
+  const wk = /^(\d{4})-W(\d{2})$/.exec(key);
+  if (!wk) return key;
+  // ISO week 1 is the week holding 4 January.
+  const jan4 = new Date(Date.UTC(+wk[1], 0, 4));
+  const mon = new Date(jan4.getTime() - ((jan4.getUTCDay() || 7) - 1) * 86400000 + (+wk[2] - 1) * 7 * 86400000);
+  const sun = new Date(mon.getTime() + 6 * 86400000);
+  return `${mon.toISOString().slice(0, 10)}:${sun.toISOString().slice(0, 10)}`;
+}
+
+/* The id /api/album-history takes: url-safe base64 of "artist\0album", both
+   trimmed and lower-cased, unpadded. Must match app/metrics.py::_album_id. */
+function albumId(artist, album) {
+  const a = String(artist || "").trim().toLowerCase(), b = String(album || "").trim().toLowerCase();
+  if (!a || !b) return "";
+  const bytes = new TextEncoder().encode(a + "\0" + b);
+  let bin = "";
+  for (const x of bytes) bin += String.fromCharCode(x);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
 /* Preferences. localStorage throws when site storage is blocked, and these
    reads run during first render, so an unguarded call blanks the page (#113).
    A failed read means "no preference"; a failed write is dropped. */
@@ -114,12 +142,7 @@ function writePref(key, value) {
   try { localStorage.setItem(key, value); } catch (e) { /* storage blocked */ }
 }
 
-/* The library state after a load (live fetch, refresh or file drop).
-   processLibrary() returns drill and cube only when it had both tracks and
-   scrobbles, since both cross-join the two. Don't carry the previous load's
-   drill/cube over a single-file load: its track indices point into the old
-   tracks, so the charts and drill-down disagree with the KPIs (#113).
-   Returns null when the load produced nothing. */
+// Don't reuse the cube after a partial load: its track indices may no longer match.
 function loadedState(prevData, result) {
   if (!result || (!result.nt && !result.ns)) return null;
   const { nt, ns } = result;
@@ -132,17 +155,123 @@ function loadedState(prevData, result) {
       tracks: nt || prevData.tracks,
       scrobbles: ns || prevData.scrobbles,
     },
-    drill: result.drill || null,
     cube: result.cube || null,
   };
+}
+
+function computeAlbums(tracks, { top = 50, minTracks = 2, playOf = (t) => t.play, windowed = false } = {}) {
+  const byAlbum = new Map();
+  for (const t of tracks || []) {
+    const album = (t.album || "").trim();
+    const artist = (t.artist || "").trim();
+    if (!album || !artist || t.artistMissing) continue;
+    const key = artist.toLowerCase() + "\x00" + album.toLowerCase();
+    let rec = byAlbum.get(key);
+    if (!rec) {
+      rec = { plays: [], total: 0, year: null, art: null };
+      byAlbum.set(key, rec);
+    }
+    const plays = playOf(t) || 0;
+    rec.album = album;
+    rec.artist = artist;
+    rec.plays.push(plays);
+    rec.total += plays;
+    if (!rec.art && t.art) rec.art = t.art;
+    if (t.release_year && (rec.year == null || t.release_year < rec.year)) rec.year = t.release_year;
+  }
+  const out = [];
+  for (const { album, artist, plays, total, year, art } of byAlbum.values()) {
+    const n = plays.length;
+    if (n < minTracks || (windowed && !total)) continue;
+    let spread = 0;
+    if (total > 0 && n > 1) {
+      // Match metrics._album_spread: zero-play tracks contribute to the denominator.
+      let entropy = 0;
+      for (const p of plays) {
+        if (p <= 0) continue;
+        const share = p / total;
+        entropy -= share * Math.log(share);
+      }
+      spread = Math.round(1000 * entropy / Math.log(n)) / 1000;
+    }
+    out.push({ album, artist, track_count: n, plays: total, spread, year, art });
+  }
+  return out.sort((a, b) => b.plays - a.plays).slice(0, top);
+}
+
+/* Inclusive tails avoid calling a large tie group "top 1%". The strip uses
+   the midrank, so exact ties occupy the same position in the distribution. */
+function audioFeatureDistribution(tracks, feature) {
+  const rated = (tracks || [])
+    .filter((t) => t.af && typeof t.af[feature] === "number" && Number.isFinite(t.af[feature]))
+    .map((t) => ({ ...t, _v: t.af[feature] }))
+    .sort((a, b) => a._v - b._v || a.artist.localeCompare(b.artist) || a.track.localeCompare(b.track) || a.i - b.i);
+  for (let start = 0; start < rated.length;) {
+    let end = start + 1;
+    while (end < rated.length && rated[end]._v === rated[start]._v) end++;
+    for (let j = start; j < end; j++) {
+      rated[j]._percentile = (start + (end - start) / 2) / rated.length;
+      rated[j]._topPercent = 100 * (rated.length - start) / rated.length;
+      rated[j]._bottomPercent = 100 * end / rated.length;
+    }
+    start = end;
+  }
+  return rated;
+}
+
+function audioGenreRanges(tracks, feature) {
+  const groups = new Map();
+  for (const t of tracks) {
+    const genre = t.genres?.[0];
+    const value = t.af?.[feature];
+    if (!genre || !Number.isFinite(value)) continue;
+    if (!groups.has(genre)) groups.set(genre, []);
+    groups.get(genre).push(value);
+  }
+  const ranges = new Map();
+  for (const [genre, values] of groups) {
+    if (values.length < 20) continue;
+    values.sort((a, b) => a - b);
+    const quantile = (q) => {
+      const i = q * (values.length - 1);
+      const lo = Math.floor(i), hi = Math.ceil(i);
+      return values[lo] + (values[hi] - values[lo]) * (i - lo);
+    };
+    ranges.set(genre, [quantile(0.05), quantile(0.95)]);
+  }
+  return ranges;
+}
+
+function audioMoodQuadrant(energy, valence) {
+  if (!Number.isFinite(energy) || !Number.isFinite(valence)) return null;
+  if (energy >= 0.5) return valence >= 0.5 ? "Happy / upbeat" : "Intense / angry";
+  return valence >= 0.5 ? "Calm / content" : "Sad / low";
+}
+
+function audioQuadrantMoods(tracks) {
+  const quadrants = new Map();
+  for (const t of tracks) {
+    if (t.mood_source !== "centroid" || !Array.isArray(t.moods) || !t.moods.length) continue;
+    const quadrant = audioMoodQuadrant(t.af?.energy, t.af?.valence);
+    if (!quadrant) continue;
+    if (!quadrants.has(quadrant)) quadrants.set(quadrant, new Map());
+    const counts = quadrants.get(quadrant);
+    for (const mood of t.moods) counts.set(mood, (counts.get(mood) || 0) + 1);
+  }
+  return new Map([...quadrants].map(([quadrant, counts]) => [
+    quadrant, [...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a) || a.localeCompare(b)),
+  ]));
 }
 
 function normalizeTrack(raw, i) {
   return {
     i,
     artist: raw.artist || "Unknown",
+    artistMissing: !raw.artist,
     track: raw.track || "Untitled",
     album: raw.album || "",
+    cid: raw.canonical_track_id || raw.cid || null,
+    art: raw.artwork_url || raw.art || null,
     release_year: raw.release_year || null,
     genres: Array.isArray(raw.genres) ? raw.genres : [],
     tags: Array.isArray(raw.lastfm_tags) ? raw.lastfm_tags : (Array.isArray(raw.tags) ? raw.tags : []),
@@ -213,6 +342,7 @@ function detectDropKind(rows) {
 }
 
 function aggregateScrobbles(rows) {
+  // Hours and days remain UTC until #115.
   const byHour = Array(24).fill(0), byDow = Array(7).fill(0), bySeason = { winter: 0, spring: 0, summer: 0, fall: 0 }, byYear = {};
   let total = 0;
   for (const s of rows) {
@@ -306,8 +436,8 @@ function buildPlayWindows(scrobbleRows, idx) {
     if (wk === ANCHOR.curWeekKey) e.tw++;
     else if (wk === ANCHOR.lastWeekKey) e.lw++;
 
-    const sk = s.season != null && s.year != null
-      ? `${s.year}-${s.season}`
+    const sk = s.month != null && s.year != null
+      ? seasonKey(s.year, s.month)
       : seasonKeyOf(d);
     if (sk === ANCHOR.curSeasonKey) e.ts++;
     else if (sk === ANCHOR.lastSeasonKey) e.ls++;
@@ -329,45 +459,8 @@ function attachWindows(rawTracks, scrobbleRows) {
   return rawTracks;
 }
 
-/* Cross-join scrobbles → tracks to count genres/moods/tracks per time slice
-   (season, hour-of-day, day-of-week). Powers the Seasonal Favorites page; the
-   overview drill-down reads the cube instead. Computed once at load. */
-function buildDrill(rawTracks, scrobbleRows) {
-  if (!rawTracks || !scrobbleRows || !scrobbleRows.length) return null;
-  // Same index, same arbitration as the windows and the cube, so a scrobble
-  // can never be attributed to one track here and a different one there.
-  const idx = buildTrackIndex(rawTracks);
-  const info = rawTracks.map((t) => ({
-    genres: Array.isArray(t.genres) ? t.genres : [],
-    moods: Array.isArray(t.mood_tags) ? t.mood_tags : (Array.isArray(t.moods) ? t.moods : []),
-    label: `${t.artist || "Unknown"} — ${t.track || "Untitled"}`,
-  }));
-  const mk = () => ({ genres: {}, moods: {}, tracks: {}, total: 0 });
-  const season = {}, hour = {}, dow = {};
-  for (const s of SEASONS_LIST) { season[s] = mk(); season[s].byHour = new Array(24).fill(0); }
-  for (let h = 0; h < 24; h++) hour[h] = mk();
-  for (let d = 0; d < 7; d++) dow[d] = mk();
-  const bump = (bucket, gi) => {
-    bucket.total++;
-    for (const g of gi.genres) bucket.genres[g] = (bucket.genres[g] || 0) + 1;
-    for (const m of gi.moods) bucket.moods[m] = (bucket.moods[m] || 0) + 1;
-    bucket.tracks[gi.label] = (bucket.tracks[gi.label] || 0) + 1;
-  };
-  for (const sc of scrobbleRows) {
-    const ti = idx.get(trackKey(sc));
-    if (ti === undefined) continue;
-    const gi = info[ti];
-    const se = sc.season || (sc.month ? SEASON_BY_MONTH[sc.month] : null);
-    if (se && season[se]) { bump(season[se], gi); if (sc.hour != null) season[se].byHour[sc.hour]++; }
-    if (sc.hour != null && hour[sc.hour]) bump(hour[sc.hour], gi);
-    if (sc.day_of_week != null && dow[sc.day_of_week]) bump(dow[sc.day_of_week], gi);
-  }
-  return { season, hour, dow };
-}
-
 /* ── scrobble cube ──
-   The overview charts cross-filter, and pre-baked buckets (byHour / byDow /
-   buildDrill) cannot answer "hours, but only on Tuesdays, this month", so the
+   The overview charts cross-filter, so the
    per-scrobble facts are kept as parallel typed arrays: transferable from the
    worker without a structured clone, and re-aggregated in one linear pass.
    `tf` is a bitmask of the timeframe windows each scrobble falls in, computed
@@ -414,7 +507,7 @@ function buildCube(rawTracks, scrobbleRows) {
       if (wk === ANCHOR.curWeekKey) bits |= TF_BITS.week_this;
       else if (wk === ANCHOR.lastWeekKey) bits |= TF_BITS.week_last;
 
-      const sk = (s.season != null && s.year != null) ? `${s.year}-${s.season}` : seasonKeyOf(d);
+      const sk = (s.month != null && s.year != null) ? seasonKey(s.year, s.month) : seasonKeyOf(d);
       if (sk === ANCHOR.curSeasonKey) bits |= TF_BITS.season_this;
       else if (sk === ANCHOR.lastSeasonKey) bits |= TF_BITS.season_last;
     }
@@ -484,18 +577,16 @@ function aggregateCube(cube, timeframe, sel, tracks) {
   return { byHour, byDow, bySeason, total, slice };
 }
 
-/* Single entry point used by every data-load path (initial fetch, refresh,
-   manual file drop) so windowing + drill are always built consistently. */
+// Keep window counts and the cube on the same library snapshot.
 function processLibrary(rawTracks, scrobbleRows) {
   const ns = (scrobbleRows && scrobbleRows.length) ? aggregateScrobbles(scrobbleRows) : null;
-  let nt = null, drill = null, cube = null;
+  let nt = null, cube = null;
   if (rawTracks && rawTracks.length) {
     attachWindows(rawTracks, scrobbleRows);
-    drill = buildDrill(rawTracks, scrobbleRows);
     cube = buildCube(rawTracks, scrobbleRows);
     nt = rawTracks.map(normalizeTrack);
   }
-  return { nt, ns, drill, cube };
+  return { nt, ns, cube };
 }
 
 /* Trajectory picker colour slots, as { name: slotIndex }. A newly selected
