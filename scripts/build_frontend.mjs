@@ -11,6 +11,7 @@
 //   npm run dev       rebuild on save (watch web/*.jsx)
 import { transform } from "esbuild";
 import { readFile, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { watch } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -56,6 +57,24 @@ async function build() {
   const ms = (performance.now() - t0).toFixed(0);
   const kb = (Buffer.byteLength(result.code) / 1024).toFixed(1);
   console.log(`[build] web/app.bundle.js  ${kb} KB  (${ms} ms)`);
+  await stampIndex();
+}
+
+// Rewrites index.html's local src/href to `file?v=<content hash>`. The server
+// caches stamped URLs for good and revalidates the rest (app/main.py), so a new
+// build can never pair a cached old stylesheet with a new bundle.
+async function stampIndex() {
+  const path = join(WEB, "index.html");
+  const html = await readFile(path, "utf8");
+  const attr = /\b(src|href)="(?!https?:|\/\/|data:|#)([^"?]+)(?:\?v=[0-9a-f]+)?"/g;
+  const hashes = new Map();
+  for (const [, , file] of html.matchAll(attr)) {
+    // LF-normalized, so a Windows checkout stamps the same hash as CI.
+    const body = (await readFile(join(WEB, file), "utf8")).replace(/\r\n/g, "\n");
+    hashes.set(file, createHash("sha1").update(body).digest("hex").slice(0, 10));
+  }
+  const out = html.replace(attr, (_, a, file) => `${a}="${file}?v=${hashes.get(file)}"`);
+  if (out !== html) await writeFile(path, out);
 }
 
 await build();

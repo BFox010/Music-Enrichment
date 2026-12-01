@@ -415,18 +415,19 @@ def serve_tracks_min_jsonl(request: Request):
 
 
 class CachedStaticFiles(StaticFiles):
-    """StaticFiles that adds a short ``Cache-Control`` to file responses.
+    """Cache only content-stamped URLs; revalidate everything else.
 
-    Starlette's StaticFiles sends an ETag (→ conditional 304s) but no
-    ``Cache-Control``, so over a tunnel every repeat load still revalidates each
-    asset. A short max-age lets the browser serve from cache without a round-trip;
-    it stays short because app.bundle.js / themes.css aren't content-hashed, so a
-    rebuild must become visible quickly."""
+    The build stamps index.html's local assets with ``?v=<content hash>``, so a
+    stamped URL never changes content and can be cached for good. Anything
+    unstamped (index.html, the worker and its importScripts) revalidates via its
+    ETag on every load: a cached copy from an older build would pair old CSS
+    with new JS."""
 
-    def file_response(self, *args, **kwargs):
-        resp = super().file_response(*args, **kwargs)
+    def file_response(self, full_path, stat_result, scope, *args, **kwargs):
+        resp = super().file_response(full_path, stat_result, scope, *args, **kwargs)
+        stamped = b"v=" in scope.get("query_string", b"")
         resp.headers.setdefault(
-            "Cache-Control", "public, max-age=300, must-revalidate"
+            "Cache-Control", "public, max-age=31536000, immutable" if stamped else "no-cache"
         )
         return resp
 
