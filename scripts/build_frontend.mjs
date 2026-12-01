@@ -30,7 +30,8 @@ const OUT = join(WEB, "app.bundle.js");
 const TOP_FN = /^function\s+([A-Za-z0-9_$]+)\s*\(/gm;
 
 async function wrapFile(name) {
-  const src = await readFile(join(WEB, name), "utf8");
+  // CRLF -> LF: a Windows checkout (autocrlf) must build the same map CI does.
+  const src = (await readFile(join(WEB, name), "utf8")).replace(/\r\n/g, "\n");
   const names = [...src.matchAll(TOP_FN)].map((m) => m[1]);
   // Re-export every top-level function to window so later files can use it.
   const exports = names.map((n) => `window.${n}=${n};`).join("");
