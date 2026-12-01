@@ -519,7 +519,7 @@ function ListeningMap({ active, refreshVersion = 0, knownYears = null, win = "" 
       const vertical = width < 560;
       const cell = vertical ? Math.min(44, Math.floor((width - 44 - 8) / 7)) : Math.max(8, Math.floor((width - 42 - 18) / 53));
       const gap = cell >= 24 ? 3 : cell >= 12 ? 2 : 1;
-      const top = vertical ? 28 : 30, legend = 46;
+      const top = vertical ? 44 : 30, legend = 46; // vertical: day labels sit above the grid and clip at the canvas edge below ~40
       const el = calRef.current;
       if (el.style) el.style.height = (vertical ? top + 54 * cell : top + 7 * cell) + legend + "px"; // test-renderer refs have no style
       calChart.current.resize();

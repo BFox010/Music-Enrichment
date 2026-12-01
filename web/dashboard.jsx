@@ -321,8 +321,14 @@ function App() {
   const goPage = useCallback((next) => {
     if (pageRef.current === next) return;
     const apply = () => ReactDOM.flushSync(() => setPage(next));
-    history.replaceState(null, "", "#" + next);
+    // push, not replace: Back (and iOS swipe-back) steps through pages instead of leaving the app.
+    history.pushState(null, "", "#" + next);
     if (window.MOTION) window.MOTION.viewTransition(apply); else apply();
+  }, []);
+  useEffect(() => {
+    const onPop = () => { const id = pageFromHash() || "overview"; if (id !== pageRef.current) setPage(id); };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
   }, []);
 
   /* Re-reads the live library after the server's data changed. Shared by
@@ -901,7 +907,7 @@ function App() {
         <div className={"toast" + (toast ? " show" : "")}>{toast}</div>
         {detail && <DetailSheet target={detail} onClose={closeDetail} />}
 
-        {infoOpen && (
+        {infoOpen && ReactDOM.createPortal(
           <div className="modal-scrim" onClick={() => setInfoOpen(false)}>
             <div className="modal" ref={infoRef} role="dialog" aria-modal="true" aria-labelledby="legend-title" tabIndex={-1}
                  onClick={(e) => e.stopPropagation()}>
@@ -949,7 +955,8 @@ function App() {
                 </div>
               </div>
             </div>
-          </div>
+          </div>,
+          document.body
         )}
 
         <TweaksPanel title="Tweaks">

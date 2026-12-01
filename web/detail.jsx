@@ -51,7 +51,7 @@ function HistoryLine({ monthly, peakYear, recent }) {
     ].filter(Boolean);
     chart.current.setOption({
       backgroundColor: "transparent",
-      grid: { top: 26, bottom: 26, left: 34, right: 10 },
+      grid: { top: 40, bottom: 26, left: 34, right: 10 },
       tooltip: { trigger: "axis", backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text },
         formatter: (p) => `${escapeHtml(p[0].axisValue)}: ${p[0].data} play${p[0].data === 1 ? "" : "s"}` },
       xAxis: { type: "category", data: months, boundaryGap: false,
@@ -61,7 +61,7 @@ function HistoryLine({ monthly, peakYear, recent }) {
         splitLine: { lineStyle: { color: c.line, type: "dashed" } } },
       series: [{ type: "line", data: monthly.map((m) => m[1]), smooth: 0.25, symbol: "none",
         lineStyle: { color: c.accent, width: 2 }, areaStyle: { color: c.accent, opacity: 0.12 },
-        markArea: areas.length ? { silent: true, data: areas, label: { color: c.muted, fontSize: 10 } } : undefined }],
+        markArea: areas.length ? { silent: true, data: areas, label: { color: c.muted, fontSize: 10, distance: 16 } /* clear of the y-axis max label */ } : undefined }],
     }, true);
   }, [monthly, peakYear, recent, chart.current]);
   return <div ref={ref} className="detail-chart" role="img" aria-label="Plays per month" />;
@@ -100,7 +100,9 @@ function DetailSheet({ target, onClose }) {
     : 0;
   const maxTrack = data && data.tracks && data.tracks.length ? data.tracks[0].plays || 1 : 1;
 
-  return (
+  // Portalled to <body>: .main-content's view-transition-name makes it a stacking
+  // context, so a sheet rendered inside it sits under the sticky app bar.
+  return ReactDOM.createPortal(
     <div className="modal-scrim detail-scrim" onClick={onClose}>
       <div className="modal detail" ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="detail-title"
            onClick={(e) => e.stopPropagation()}>
@@ -151,7 +153,8 @@ function DetailSheet({ target, onClose }) {
           <div className="detail-note">Full history, whatever the timeframe · months in UTC</div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
