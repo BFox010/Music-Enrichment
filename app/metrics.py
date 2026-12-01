@@ -426,7 +426,7 @@ def albums(top: int = 50, min_tracks: int = 2, window: Optional[str] = None) -> 
     snap = get_snapshot()
     matches = window_predicate(window)
     by_album: dict[tuple[str, str], dict] = defaultdict(
-        lambda: {"plays": [], "total": 0, "artist": "", "album": "", "years": set()}
+        lambda: {"plays": [], "total": 0, "artist": "", "album": "", "years": set(), "id": "", "art": None}
     )
     for t in _window_tracks(snap, matches, keep_unplayed=True):
         album = (t.get("album") or "").strip()
@@ -441,6 +441,8 @@ def albums(top: int = 50, min_tracks: int = 2, window: Optional[str] = None) -> 
         rec["total"] += plays
         rec["artist"] = artist
         rec["album"] = album
+        rec["id"] = rec["id"] or _album_id(t)
+        rec["art"] = rec["art"] or t.get("artwork_url") or None
         if t.get("release_year"):
             rec["years"].add(t["release_year"])
 
@@ -455,8 +457,10 @@ def albums(top: int = 50, min_tracks: int = 2, window: Optional[str] = None) -> 
         spread = _album_spread(rec["plays"])
         result.append(
             {
+                "id": rec["id"],
                 "album": rec["album"],
                 "artist": rec["artist"],
+                "artwork_url": rec["art"],
                 "track_count": n,
                 "plays": total,
                 "spread": spread,
@@ -473,6 +477,11 @@ def _album_id(track: dict) -> str:
     if not artist or not album:
         return ""
     return urlsafe_b64encode(f"{artist}\x00{album}".encode("utf-8")).decode("ascii").rstrip("=")
+
+
+def _cover(rows: list[dict]) -> Optional[str]:
+    """First artwork_url among an album's rows; the client's computeAlbums picks the same way."""
+    return next((t["artwork_url"] for t in rows if t.get("artwork_url")), None)
 
 
 def _detail_catalog(snapshot: Snapshot) -> tuple[dict[str, dict], dict[str, list[dict]]]:
@@ -515,6 +524,7 @@ def search(q: str = "", limit: int = 8) -> dict[str, list[dict]]:
             "track": t.get("track") or "",
             "artist": t.get("artist") or "",
             "album": t.get("album") or "",
+            "artwork_url": t.get("artwork_url") or _cover(by_album.get(_album_id(t), [])),
             "plays": plays[cid],
         }
         for cid, t in tracks.items() if matches(t)
@@ -524,6 +534,7 @@ def search(q: str = "", limit: int = 8) -> dict[str, list[dict]]:
             "id": aid,
             "album": rows[0]["album"].strip(),
             "artist": rows[0]["artist"].strip(),
+            "artwork_url": _cover(rows),
             "plays": sum(plays[t["canonical_track_id"]] for t in rows),
             "track_count": len(rows),
         }
@@ -582,7 +593,7 @@ def _history(snapshot: Snapshot, ids: set[str], window: Optional[str]) -> tuple[
 
 def track_history(id: str, window: Optional[str] = None) -> Optional[dict]:
     snap = get_snapshot()
-    tracks, _ = _detail_catalog(snap)
+    tracks, by_album = _detail_catalog(snap)
     track = tracks.get(id)
     if track is None:
         return None
@@ -591,6 +602,7 @@ def track_history(id: str, window: Optional[str] = None) -> Optional[dict]:
         "track": track.get("track") or "",
         "artist": track.get("artist") or "",
         "album": track.get("album") or "",
+        "artwork_url": track.get("artwork_url") or _cover(by_album.get(_album_id(track), [])),
         **history,
     }
 
@@ -615,6 +627,7 @@ def album_history(id: str, window: Optional[str] = None) -> Optional[dict]:
         "track": "",
         "artist": rows[0]["artist"].strip(),
         "album": rows[0]["album"].strip(),
+        "artwork_url": _cover(rows),
         **history,
         "spread": _album_spread([t["plays"] for t in tracks]),
         "tracks": tracks,
@@ -920,6 +933,9 @@ def seasonal(season: str) -> dict[str, Any]:
     first = {}
     selected = {name: Counter() for name in ("genres", "moods", "artists")}
     baseline = {name: Counter() for name in selected}
+    season_artists: set[str] = set()
+    album_plays: Counter = Counter()
+    albums_seen: dict[str, dict] = {}
     for s in snap.scrobbles:
         month = s.get("month")
         name = SEASON_BY_MONTH.get(month)
@@ -945,6 +961,11 @@ def seasonal(season: str) -> dict[str, Any]:
             if year is not None:
                 year_counts[year] += 1
         track = _lookup(index, s)
+        if in_season:
+            # Matched plays use the track's artist (aliases resolved); unmatched ones still count.
+            who = ((track or {}).get("artist") or s.get("artist") or "").strip().lower()
+            if who:
+                season_artists.add(who)
         if track is None:
             continue
         key = _name_key(track)
@@ -965,6 +986,11 @@ def seasonal(season: str) -> dict[str, Any]:
                         selected[field][tag] += 1
         if in_season:
             counts[key] += 1
+            album_id = _album_id(track)
+            if album_id:
+                album_plays[album_id] += 1
+                albums_seen.setdefault(album_id, {"rows": [], "album": track["album"].strip(),
+                                                  "artist": track["artist"].strip()})["rows"].append(track)
             if year is not None:
                 track_years[key].add(year)
                 if artist:
@@ -973,10 +999,14 @@ def seasonal(season: str) -> dict[str, Any]:
     all_plays = len(snap.scrobbles)
     scale = total / all_plays if all_plays else 0.0
     defining = {}
+    rest_plays = all_plays - total
     for field, values in selected.items():
+        # Against the rest of the year, not all of it: the season's own plays would dilute the lift.
+        # 0.5 floor: a tag never heard outside the season gets a large finite lift, not a division by zero.
         rows = [
             {"name": name, "plays": plays,
-             "lift": (plays / total) / (baseline[field][name] / all_plays)}
+             "lift": (plays / total) / (max(baseline[field][name] - plays, 0.5) / rest_plays)
+             if rest_plays else 1.0}
             for name, plays in values.items() if plays >= 10
         ]
         rows.sort(key=lambda r: (-r["lift"], -r["plays"], r["name"]))
@@ -988,6 +1018,11 @@ def seasonal(season: str) -> dict[str, Any]:
                 "artist": track.get("artist") or "", "plays": counts[key]}
 
     ranked = sorted(counts, key=lambda key: (-counts[key], key))
+    top_albums = [
+        {"id": aid, "album": albums_seen[aid]["album"], "artist": albums_seen[aid]["artist"],
+         "plays": album_plays[aid], "artwork_url": _cover(albums_seen[aid]["rows"])}
+        for aid in sorted(album_plays, key=lambda a: (-album_plays[a], a))[:10]
+    ]
     staples = sorted(
         (key for key in counts if len(track_years[key]) >= 3),
         key=lambda key: (-len(track_years[key]), -counts[key], key),
@@ -1004,10 +1039,11 @@ def seasonal(season: str) -> dict[str, Any]:
         "season": season, "total": total, "share": scale,
         "active_days": len(days), "plays_per_day": total / len(days) if days else 0.0,
         "baseline_plays_per_day": all_plays / len(baseline_days) if baseline_days else 0.0,
-        "artists": len(selected["artists"]),
+        "artists": len(season_artists),
         "discoveries": sum(name == season for _, name in first.values()),
         "years": years, "hours": hours, "baseline_hours": [n * scale for n in baseline_hours],
         "dow": dow, "baseline_dow": [n * scale for n in baseline_dow],
         "defining": defining, "top_tracks": [track_row(key) for key in ranked[:20]],
+        "top_albums": top_albums,
         "staples": [dict(track_row(key), years=sorted(track_years[key])) for key in staples[:12]],
     }

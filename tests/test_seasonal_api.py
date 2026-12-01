@@ -89,10 +89,12 @@ def test_lift_threshold_and_alias_staples(seasonal_client):
     client, _ = seasonal_client
     body = client.get("/api/seasonal?season=winter").json()
     assert body["defining"]["genres"] == [
-        {"name": "Rock", "plays": 16, "lift": pytest.approx(61 / 35)},
-        {"name": "Pop", "plays": 10, "lift": pytest.approx((10 / 35) / (36 / 61))},
+        # Against the other 26 plays. Rock is never heard outside winter: 0.5 floor.
+        {"name": "Rock", "plays": 16, "lift": pytest.approx((16 / 35) / (0.5 / 26))},
+        {"name": "Pop", "plays": 10, "lift": pytest.approx((10 / 35) / (26 / 26))},
     ]
-    assert body["defining"]["moods"] == [{"name": "Calm", "plays": 16, "lift": pytest.approx(61 / 35)}]
+    assert body["defining"]["moods"] == [
+        {"name": "Calm", "plays": 16, "lift": pytest.approx((16 / 35) / (0.5 / 26))}]
     assert [r["name"] for r in body["defining"]["artists"]] == ["A", "B"]
     assert body["top_tracks"][0] == {"id": "a", "artist": "A", "track": "Staple", "plays": 16}
     assert body["staples"] == [dict(body["top_tracks"][0], years=[2024, 2025, 2026])]
@@ -144,3 +146,24 @@ def test_unmatched_plays_keep_history_totals(seasonal_client):
     assert body["years"] == [{"label": "2025–26", "season_year": 2026, "plays": 1, "top_artist": None}]
     assert body["top_tracks"] == []
     assert body["defining"] == {"genres": [], "moods": [], "artists": []}
+    assert body["artists"] == 1  # an unmatched play still names an artist
+    assert body["top_albums"] == []
+
+
+def test_top_albums_with_covers(seasonal_client):
+    client, library = seasonal_client
+    tracks = [
+        {"artist": "A", "track": "One", "album": "Disc", "canonical_track_id": "1"},
+        {"artist": "A", "track": "Two", "album": "Disc", "canonical_track_id": "2",
+         "artwork_url": "https://img/disc.jpg"},
+        {"artist": "B", "track": "Solo", "album": "Single", "canonical_track_id": "3"},
+    ]
+    plays = [("A", "One", "2025-12-01T10:00:00", 2), ("A", "Two", "2026-01-01T10:00:00", 1),
+             ("B", "Solo", "2026-01-02T10:00:00", 4), ("A", "One", "2025-07-01T10:00:00", 9)]
+    with library(tracks, plays):
+        body = client.get("/api/seasonal?season=winter").json()
+        albums = client.get("/api/albums").json()
+    assert [(a["album"], a["plays"], a["artwork_url"]) for a in body["top_albums"]] == [
+        ("Single", 4, None), ("Disc", 3, "https://img/disc.jpg")]
+    disc = next(a for a in albums if a["album"] == "Disc")
+    assert disc["id"] == body["top_albums"][1]["id"] and disc["artwork_url"] == "https://img/disc.jpg"

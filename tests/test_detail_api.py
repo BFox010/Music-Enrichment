@@ -16,7 +16,7 @@ def detail_client(tmp_path):
         {"canonical_track_id": "mbid:one", "track": "Café", "artist": "Beyoncé",
          "album": "Été", "play_count": 4, "identity_aliases": [["old credit", "old title"]]},
         {"canonical_track_id": "isrc:two", "track": "Encore", "artist": " Beyoncé ",
-         "album": " été ", "play_count": 2},
+         "album": " été ", "play_count": 2, "artwork_url": "https://img/ete.jpg"},
         {"canonical_track_id": "norm:quiet", "track": "Quiet", "artist": "Beyoncé",
          "album": "Été", "play_count": 0},
         {"canonical_track_id": "norm:other", "track": "Café reprise", "artist": "Other",
@@ -56,10 +56,11 @@ class TestSearch:
         assert [r["plays"] for r in body["tracks"]] == [4, 2, 1, 0]
         assert body["tracks"][0] == {
             "id": "mbid:one", "track": "Café", "artist": "Beyoncé", "album": "Été", "plays": 4,
+            "artwork_url": "https://img/ete.jpg",  # no cover of its own: the album's
         }
         assert body["albums"][0] == {
             "id": album_id(detail_client), "album": "Été", "artist": "Beyoncé",
-            "plays": 6, "track_count": 3,
+            "plays": 6, "track_count": 3, "artwork_url": "https://img/ete.jpg",
         }
 
     @pytest.mark.parametrize("q,expected", [
@@ -92,7 +93,8 @@ class TestTrackHistory:
         response = detail_client.get("/api/track-history", params={"id": "mbid:one"})
         assert response.status_code == 200
         assert response.json() == {
-            "track": "Café", "artist": "Beyoncé", "album": "Été", "total": 4,
+            "track": "Café", "artist": "Beyoncé", "album": "Été", "artwork_url": "https://img/ete.jpg",
+            "total": 4,
             "first": "2023-12-01T00:00:00Z", "last": "2024-03-02T00:00:00Z",
             "days_since_last": (datetime.now(timezone.utc).date() - datetime(2024, 3, 2).date()).days,
             "peak": {"period": "2024", "plays": 2},  # tie goes to the later year

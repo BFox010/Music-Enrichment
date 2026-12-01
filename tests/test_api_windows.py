@@ -78,8 +78,8 @@ def test_window_forms_reach_every_endpoint(client, window):
     }
     (album,) = client.get("/api/albums", params=params).json()
     assert album == {
-        "album": "Pair", "artist": "A", "track_count": 2, "plays": 5,
-        "spread": 0.722, "year": None,
+        "id": "YQBwYWly", "album": "Pair", "artist": "A", "artwork_url": None,
+        "track_count": 2, "plays": 5, "spread": 0.722, "year": None,
     }
     assert client.get("/api/artist-trajectory", params={**params, "top": 1}).json() == {
         "data": [["2020-06-01", 5, "A"]],
