@@ -325,6 +325,8 @@ def write_claude_batch(tracks: list[dict], path: Path = CLAUDE_BATCH_PATH) -> in
                 "track_normalized": t.get("track_normalized"),
                 "audio_features": t.get("audio_features"),
                 "lastfm_tags": t.get("lastfm_tags") or [],
+                # album/artist tags describe more than this track; weigh them less.
+                "lastfm_tags_source": t.get("lastfm_tags_source"),
                 "discogs_styles": t.get("discogs_styles") or [],
                 "itunes_genre": t.get("itunes_genre"),
                 "release_year": t.get("release_year"),

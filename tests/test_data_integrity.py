@@ -143,3 +143,17 @@ class TestIdentifierNormalization:
                 seen.setdefault(t["isrc"], []).append(f"{t['artist']} — {t['track']}")
         shared = {k: v for k, v in seen.items() if len(v) > 1}
         assert shared == {}, f"{len(shared)} ISRCs held by more than one row"
+
+
+class TestTagTiers:
+    def test_every_tagged_row_names_its_tier(self) -> None:
+        """#152: lastfm_tags may be the album's or artist's; the row must say which."""
+        from pipeline.schema import TAG_TIERS
+
+        _, tracks = _load()
+        offenders = [
+            (t.get("artist"), t.get("track"), t.get("lastfm_tags_source"))
+            for t in tracks
+            if bool(t.get("lastfm_tags")) != (t.get("lastfm_tags_source") in TAG_TIERS)
+        ]
+        assert offenders == [], f"{len(offenders)} rows with tags and tier disagreeing: {offenders[:5]}"
