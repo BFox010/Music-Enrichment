@@ -232,6 +232,13 @@ def api_forgotten_favorites(
     )
 
 
+@app.get("/api/discover")
+def api_discover(top: int = Query(30, ge=1, le=100), window: Optional[str] = _WINDOW):
+    # Imported here: it builds a Last.fm client, which no other route needs.
+    from app.discover import discover
+    return discover(window=window, top=top)
+
+
 @app.get("/api/tag-graph")
 def api_tag_graph(
     field: str = Query("discogs_styles", pattern="^(discogs_styles|mood_tags|lastfm_tags)$"),
