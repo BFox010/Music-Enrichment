@@ -1339,10 +1339,79 @@ function ForgottenFavoritesPage({ active, refreshVersion = 0, onOpen }) {
   );
 }
 
+/* ── Discover page ── */
+function DiscoverPage({ active, refreshVersion = 0, win = "" }) {
+  const [response, setResponse] = useState(null);
+  const key = `${refreshVersion}|${win}`;
+  const current = response?.key === key ? response : null;
+
+  useEffect(() => {
+    if (!active || current) return;
+    let stale = false;
+    fetch(`/api/discover?top=30${winQ(win)}`)
+      .then((r) => r.ok ? r.json() : null)
+      .then((data) => { if (!stale) setResponse({ key, data }); })
+      .catch(() => { if (!stale) setResponse({ key, data: null }); });
+    return () => { stale = true; };
+  }, [active, current, key, win]);
+
+  if (!active) return null;
+
+  const data = current?.data;
+  const noKey = data?.error === "no_key";
+  return (
+    <div>
+      <div className="page-intro">
+        <h2 className="page-title">Discover</h2>
+      </div>
+      <section className="block grid g-2 discover-grid" aria-busy={!current}>
+        {[["artists", "Artists"], ["tracks", "Tracks"]].map(([type, label]) => {
+          const items = data?.[type] || [];
+          return (
+            <div className="card" key={type}>
+              <div className="card-head"><h3 className="card-title">{label}</h3></div>
+              {!current ? <ChartLoading height={200} /> : !data ? (
+                <div className="empty">Could not load</div>
+              ) : noKey || !items.length ? (
+                <div className="empty" title={noKey ? "Last.fm API key missing" : undefined}>None</div>
+              ) : (
+                <ol className="discover-list" role="list">
+                  {items.map((item, i) => {
+                    const name = item.track || item.artist;
+                    const because = item.because.join(", ");
+                    return (
+                      <li key={JSON.stringify([item.artist, item.track])}>
+                        <a className="discover-row" href={item.url} target="_blank" rel="noopener">
+                          <span className="album-rank num" aria-hidden="true">{i + 1}</span>
+                          <AlbumArt album={name} size={36} />
+                          <div className="album-meta">
+                            <div className="album-name" title={name}>{name}</div>
+                            {item.track && <div className="album-artist" title={item.artist}>{item.artist}</div>}
+                            <div className="discover-score" title="Similarity score" role="meter" aria-label="Similarity score"
+                                 aria-valuemin={0} aria-valuemax={100} aria-valuenow={item.score}>
+                              <span style={{ width: `${item.score}%` }} />
+                            </div>
+                            {because && <div className="album-artist" title={because}>← {because}</div>}
+                          </div>
+                          <span className="discover-external" aria-hidden="true">↗</span>
+                        </a>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+            </div>
+          );
+        })}
+      </section>
+    </div>
+  );
+}
+
 Object.assign(window, {
   TrajectoryPage, ListeningMap,
   AudioFeaturesChart, SaturationChart, TagConstellation, AlbumsPage,
-  ForgottenFavoritesPage,
+  ForgottenFavoritesPage, DiscoverPage,
 });
 
 /* ── Seasonal: one tab per season, each a full page of that season's habits (#144) ── */

@@ -42,7 +42,7 @@ function playInWindow(t, tf) {
 /* The active highlight is its own element so it can carry a view-transition-name:
    the browser then tweens that box between items and the marker slides down the
    nav instead of blinking off one row and on to another. */
-const PAGE_IDS = ["overview","trajectory","seasonal","forgotten","map","albums","explorer","genres","audio","constellation","coverage","sync"];
+const PAGE_IDS = ["overview","trajectory","seasonal","forgotten","map","albums","discover","explorer","genres","audio","constellation","coverage","sync"];
 function pageFromHash() {
   const id = (location.hash || "").slice(1).split("/")[0];
   return PAGE_IDS.includes(id) ? id : null;
@@ -164,6 +164,7 @@ function App() {
   const SaturationChart  = window.SaturationChart;
   const TagConstellation = window.TagConstellation;
   const AlbumsPage               = window.AlbumsPage;
+  const DiscoverPage             = window.DiscoverPage;
   const ForgottenFavoritesPage   = window.ForgottenFavoritesPage;
   const [dzShow, setDzShow] = useState(false);
   const [toast, setToast] = useState("");
@@ -700,6 +701,10 @@ function App() {
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.6"/></svg>
               Albums
             </NavItem>
+            <NavItem id="discover" page={page} onGo={goPage}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/></svg>
+              Discover
+            </NavItem>
             <NavItem id="explorer" page={page} onGo={goPage}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
               Tracks
@@ -811,6 +816,11 @@ function App() {
         {/* ── PAGE: Albums ────────────────────────────────────────── */}
         <div style={{ display: page === "albums" ? "" : "none" }}>
           {AlbumsPage && <AlbumsPage active={page === "albums"} tracks={tracks} playOf={playOf} win={win} live={isLiveLibrary} refreshVersion={refreshVersion} onOpen={setDetail} />}
+        </div>
+
+        {/* ── PAGE: Discover ──────────────────────────────────────── */}
+        <div style={{ display: page === "discover" ? "" : "none" }}>
+          {DiscoverPage && <DiscoverPage active={page === "discover"} win={win} refreshVersion={refreshVersion} />}
         </div>
 
         {/* ── PAGE: Seasonal Favorites ────────────────────────────── */}

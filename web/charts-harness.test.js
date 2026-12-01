@@ -317,6 +317,69 @@ test("the Albums page can add server artwork to its client-computed rows", async
   }
 });
 
+test("Discover shows recommendations and empty states for the current timeframe and refresh", async () => {
+  const realm = makeRealm();
+  const { ctx, rec } = realm;
+  const pending = [];
+  ctx.fetch = (url) => {
+    rec.fetches.push(url);
+    return new Promise((resolve) => pending.push((data) => resolve({ ok: true, json: async () => data })));
+  };
+  const artistUrl = "https://music.apple.com/us/search?term=New+Artist";
+  const trackUrl = "https://music.apple.com/us/search?term=New+Artist+New+Song";
+  const empty = { window: "all", seeds: { artists: 0, tracks: 0 }, artists: [], tracks: [] };
+  const fixture = {
+    window: "week_last", seeds: { artists: 2, tracks: 1 },
+    artists: [{ artist: "New Artist", score: 100, because: ["Seed A", "Seed B"], url: artistUrl }],
+    tracks: [{ artist: "New Artist", track: "New Song", score: 85, because: ["Seed Song"], url: trackUrl }],
+  };
+  const renderer = await mount(realm, "DiscoverPage", { active: false });
+  const render = (win, refreshVersion) => renderer.update(React.createElement(ctx.DiscoverPage, { active: true, win, refreshVersion }));
+  const links = () => renderer.root.findAllByType("a");
+  const emptyLabels = () => renderer.root.findAllByProps({ className: "empty" });
+  try {
+    assert.deepEqual(rec.fetches, []);
+    TestRenderer.act(() => render("month_this", 0));
+    assert.equal(renderer.root.findAllByType(ctx.ChartLoading).length, 2);
+    TestRenderer.act(() => render("week_last", 0));
+    TestRenderer.act(() => render("week_last", 1));
+    assert.deepEqual(rec.fetches, [
+      "/api/discover?top=30&window=month_this",
+      "/api/discover?top=30&window=week_last",
+      "/api/discover?top=30&window=week_last",
+    ]);
+    await TestRenderer.act(async () => pending[2](fixture));
+    await TestRenderer.act(async () => { pending[0](empty); pending[1](empty); });
+
+    assert.equal(renderer.root.findByType("h2").children.join(""), "Discover");
+    assert.deepEqual(renderer.root.findAllByType("h3").map((h) => h.children.join("")), ["Artists", "Tracks"]);
+    const [artist, track] = links();
+    assert.deepEqual(links().map((a) => a.props.href), [artistUrl, trackUrl]);
+    assert.equal(artist.findByProps({ title: "Seed A, Seed B" }).children.join(""), "← Seed A, Seed B");
+    assert.equal(track.findByProps({ title: "Seed Song" }).children.join(""), "← Seed Song");
+    assert.equal(track.findByProps({ title: "New Song" }).children.join(""), "New Song");
+    assert.equal(track.findByProps({ title: "New Artist" }).children.join(""), "New Artist");
+    assert.equal(track.props.target, "_blank");
+    assert.equal(track.props.rel, "noopener");
+    assert.equal(track.findByProps({ title: "Similarity score" }).findByType("span").props.style.width, "85%");
+
+    TestRenderer.act(() => render("", 1));
+    assert.equal(rec.fetches.at(-1), "/api/discover?top=30");
+    assert.equal(links().length, 0);
+    await TestRenderer.act(async () => pending[3](empty));
+    assert.deepEqual(emptyLabels().map((el) => el.children.join("")), ["None", "None"]);
+    assert.ok(emptyLabels().every((el) => el.props.title === undefined));
+
+    TestRenderer.act(() => render("", 2));
+    await TestRenderer.act(async () => pending[4]({ ...empty, error: "no_key" }));
+    assert.deepEqual(emptyLabels().map((el) => el.children.join("")), ["None", "None"]);
+    assert.ok(emptyLabels().every((el) => el.props.title === "Last.fm API key missing"));
+    assert.equal(rec.scripts.length, 0);
+  } finally {
+    await TestRenderer.act(async () => renderer.unmount());
+  }
+});
+
 test("audio extremes use library ranks and show genre outliers in the row and details", async () => {
   const realm = makeRealm();
   const tracks = Array.from({ length: 20 }, (_, i) => ({
