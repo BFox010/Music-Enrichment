@@ -142,12 +142,7 @@ function writePref(key, value) {
   try { localStorage.setItem(key, value); } catch (e) { /* storage blocked */ }
 }
 
-/* The library state after a load (live fetch, refresh or file drop).
-   processLibrary() returns drill and cube only when it had both tracks and
-   scrobbles, since both cross-join the two. Don't carry the previous load's
-   drill/cube over a single-file load: its track indices point into the old
-   tracks, so the charts and drill-down disagree with the KPIs (#113).
-   Returns null when the load produced nothing. */
+// Don't reuse the cube after a partial load: its track indices may no longer match.
 function loadedState(prevData, result) {
   if (!result || (!result.nt && !result.ns)) return null;
   const { nt, ns } = result;
@@ -160,9 +155,48 @@ function loadedState(prevData, result) {
       tracks: nt || prevData.tracks,
       scrobbles: ns || prevData.scrobbles,
     },
-    drill: result.drill || null,
     cube: result.cube || null,
   };
+}
+
+function computeAlbums(tracks, { top = 50, minTracks = 2, playOf = (t) => t.play, windowed = false } = {}) {
+  const byAlbum = new Map();
+  for (const t of tracks || []) {
+    const album = (t.album || "").trim();
+    const artist = (t.artist || "").trim();
+    if (!album || !artist || t.artistMissing) continue;
+    const key = artist.toLowerCase() + "\x00" + album.toLowerCase();
+    let rec = byAlbum.get(key);
+    if (!rec) {
+      rec = { plays: [], total: 0, year: null, art: null };
+      byAlbum.set(key, rec);
+    }
+    const plays = playOf(t) || 0;
+    rec.album = album;
+    rec.artist = artist;
+    rec.plays.push(plays);
+    rec.total += plays;
+    if (!rec.art && t.art) rec.art = t.art;
+    if (t.release_year && (rec.year == null || t.release_year < rec.year)) rec.year = t.release_year;
+  }
+  const out = [];
+  for (const { album, artist, plays, total, year, art } of byAlbum.values()) {
+    const n = plays.length;
+    if (n < minTracks || (windowed && !total)) continue;
+    let spread = 0;
+    if (total > 0 && n > 1) {
+      // Match metrics._album_spread: zero-play tracks contribute to the denominator.
+      let entropy = 0;
+      for (const p of plays) {
+        if (p <= 0) continue;
+        const share = p / total;
+        entropy -= share * Math.log(share);
+      }
+      spread = Math.round(1000 * entropy / Math.log(n)) / 1000;
+    }
+    out.push({ album, artist, track_count: n, plays: total, spread, year, art });
+  }
+  return out.sort((a, b) => b.plays - a.plays).slice(0, top);
 }
 
 /* Inclusive tails avoid calling a large tie group "top 1%". The strip uses
@@ -185,16 +219,55 @@ function audioFeatureDistribution(tracks, feature) {
   return rated;
 }
 
+function audioGenreRanges(tracks, feature) {
+  const groups = new Map();
+  for (const t of tracks) {
+    const genre = t.genres?.[0];
+    const value = t.af?.[feature];
+    if (!genre || !Number.isFinite(value)) continue;
+    if (!groups.has(genre)) groups.set(genre, []);
+    groups.get(genre).push(value);
+  }
+  const ranges = new Map();
+  for (const [genre, values] of groups) {
+    if (values.length < 20) continue;
+    values.sort((a, b) => a - b);
+    const quantile = (q) => {
+      const i = q * (values.length - 1);
+      const lo = Math.floor(i), hi = Math.ceil(i);
+      return values[lo] + (values[hi] - values[lo]) * (i - lo);
+    };
+    ranges.set(genre, [quantile(0.05), quantile(0.95)]);
+  }
+  return ranges;
+}
+
 function audioMoodQuadrant(energy, valence) {
   if (!Number.isFinite(energy) || !Number.isFinite(valence)) return null;
   if (energy >= 0.5) return valence >= 0.5 ? "Happy / upbeat" : "Intense / angry";
   return valence >= 0.5 ? "Calm / content" : "Sad / low";
 }
 
+function audioQuadrantMoods(tracks) {
+  const quadrants = new Map();
+  for (const t of tracks) {
+    if (t.mood_source !== "centroid" || !Array.isArray(t.moods) || !t.moods.length) continue;
+    const quadrant = audioMoodQuadrant(t.af?.energy, t.af?.valence);
+    if (!quadrant) continue;
+    if (!quadrants.has(quadrant)) quadrants.set(quadrant, new Map());
+    const counts = quadrants.get(quadrant);
+    for (const mood of t.moods) counts.set(mood, (counts.get(mood) || 0) + 1);
+  }
+  return new Map([...quadrants].map(([quadrant, counts]) => [
+    quadrant, [...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a) || a.localeCompare(b)),
+  ]));
+}
+
 function normalizeTrack(raw, i) {
   return {
     i,
     artist: raw.artist || "Unknown",
+    artistMissing: !raw.artist,
     track: raw.track || "Untitled",
     album: raw.album || "",
     cid: raw.canonical_track_id || raw.cid || null,
@@ -386,46 +459,8 @@ function attachWindows(rawTracks, scrobbleRows) {
   return rawTracks;
 }
 
-/* Cross-join scrobbles → tracks to count genres/moods/tracks per time slice
-   (season, hour-of-day, day-of-week). Nothing renders it since #144 moved the
-   Seasonal page to /api/seasonal; the overview drill-down reads the cube. A
-   removal candidate, kept here only because the load path and tests carry it. */
-function buildDrill(rawTracks, scrobbleRows) {
-  if (!rawTracks || !scrobbleRows || !scrobbleRows.length) return null;
-  // Same index, same arbitration as the windows and the cube, so a scrobble
-  // can never be attributed to one track here and a different one there.
-  const idx = buildTrackIndex(rawTracks);
-  const info = rawTracks.map((t) => ({
-    genres: Array.isArray(t.genres) ? t.genres : [],
-    moods: Array.isArray(t.mood_tags) ? t.mood_tags : (Array.isArray(t.moods) ? t.moods : []),
-    label: `${t.artist || "Unknown"} — ${t.track || "Untitled"}`,
-  }));
-  const mk = () => ({ genres: {}, moods: {}, tracks: {}, total: 0 });
-  const season = {}, hour = {}, dow = {};
-  for (const s of SEASONS_LIST) { season[s] = mk(); season[s].byHour = new Array(24).fill(0); }
-  for (let h = 0; h < 24; h++) hour[h] = mk();
-  for (let d = 0; d < 7; d++) dow[d] = mk();
-  const bump = (bucket, gi) => {
-    bucket.total++;
-    for (const g of gi.genres) bucket.genres[g] = (bucket.genres[g] || 0) + 1;
-    for (const m of gi.moods) bucket.moods[m] = (bucket.moods[m] || 0) + 1;
-    bucket.tracks[gi.label] = (bucket.tracks[gi.label] || 0) + 1;
-  };
-  for (const sc of scrobbleRows) {
-    const ti = idx.get(trackKey(sc));
-    if (ti === undefined) continue;
-    const gi = info[ti];
-    const se = sc.season || (sc.month ? SEASON_BY_MONTH[sc.month] : null);
-    if (se && season[se]) { bump(season[se], gi); if (sc.hour != null) season[se].byHour[sc.hour]++; }
-    if (sc.hour != null && hour[sc.hour]) bump(hour[sc.hour], gi);
-    if (sc.day_of_week != null && dow[sc.day_of_week]) bump(dow[sc.day_of_week], gi);
-  }
-  return { season, hour, dow };
-}
-
 /* ── scrobble cube ──
-   The overview charts cross-filter, and pre-baked buckets (byHour / byDow /
-   buildDrill) cannot answer "hours, but only on Tuesdays, this month", so the
+   The overview charts cross-filter, so the
    per-scrobble facts are kept as parallel typed arrays: transferable from the
    worker without a structured clone, and re-aggregated in one linear pass.
    `tf` is a bitmask of the timeframe windows each scrobble falls in, computed
@@ -542,18 +577,16 @@ function aggregateCube(cube, timeframe, sel, tracks) {
   return { byHour, byDow, bySeason, total, slice };
 }
 
-/* Single entry point used by every data-load path (initial fetch, refresh,
-   manual file drop) so windowing + drill are always built consistently. */
+// Keep window counts and the cube on the same library snapshot.
 function processLibrary(rawTracks, scrobbleRows) {
   const ns = (scrobbleRows && scrobbleRows.length) ? aggregateScrobbles(scrobbleRows) : null;
-  let nt = null, drill = null, cube = null;
+  let nt = null, cube = null;
   if (rawTracks && rawTracks.length) {
     attachWindows(rawTracks, scrobbleRows);
-    drill = buildDrill(rawTracks, scrobbleRows);
     cube = buildCube(rawTracks, scrobbleRows);
     nt = rawTracks.map(normalizeTrack);
   }
-  return { nt, ns, drill, cube };
+  return { nt, ns, cube };
 }
 
 /* Trajectory picker colour slots, as { name: slotIndex }. A newly selected

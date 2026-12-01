@@ -12,18 +12,17 @@ function _ago(days) {
   return `${Math.round(days / 365)} years ago`;
 }
 
-// "Mar 2020": a full ISO date truncates in a phone-width stat tile.
-function _month(stamp) {
+function historyDate(stamp) {
   if (!stamp) return "—";
   const d = new Date(stamp);
-  return isNaN(d) ? stamp.slice(0, 7) : d.toLocaleDateString(undefined, { month: "short", year: "numeric", timeZone: "UTC" });
+  return isNaN(d) ? "—" : d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 }
 
-function DetailStat({ label, val, sub }) {
+function DetailStat({ label, val, sub, fullDate }) {
   return (
     <div className="detail-stat">
       <span className="detail-stat-label">{label}</span>
-      <span className="detail-stat-val num">{val}</span>
+      <span className={"detail-stat-val num" + (fullDate ? " detail-date" : "")}>{val}</span>
       {sub ? <span className="detail-stat-sub">{sub}</span> : null}
     </div>
   );
@@ -35,7 +34,8 @@ function HistoryLine({ monthly, peakYear, recent }) {
   const ref = useRef(null);
   const chart = useEChart(ref);
   useEffect(() => {
-    if (!chart.current || !monthly || !monthly.length) return;
+    if (!chart.current) return;
+    if (!monthly?.length) { chart.current.clear(); return; }
     chart.current.resize();
     const c = themeVars();
     const months = monthly.map((m) => m[0]);
@@ -94,6 +94,7 @@ function DetailSheet({ target, onClose }) {
 
   const title = data ? (album ? data.album : data.track) : target.title || "";
   const artist = data ? data.artist : target.artist || "";
+  const albumName = album ? title : data?.album || target.album;
   const recent = target.recent || null;
   const recentPlays = data && recent
     ? Object.entries(data.yearly || {}).reduce((n, [y, c]) => (+y >= recent.start && +y <= recent.end ? n + c : n), 0)
@@ -107,10 +108,13 @@ function DetailSheet({ target, onClose }) {
       <div className="modal detail" ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="detail-title"
            onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
-          <div style={{ minWidth: 0 }}>
-            <h3 className="card-title detail-title" id="detail-title">{title || "…"}</h3>
-            <div className="detail-sub">
-              {artist}{!album && data && data.album ? ` · ${data.album}` : ""}{album ? " · album" : ""}
+          <div className="detail-heading">
+            <AlbumArt album={albumName || title} src={data?.artwork_url || target.artwork} />
+            <div className="detail-heading-text">
+              <h3 className="card-title detail-title" id="detail-title">{title || "…"}</h3>
+              <div className="detail-sub">
+                {artist}{!album && albumName ? ` · ${albumName}` : ""}{album ? " · album" : ""}
+              </div>
             </div>
           </div>
           <button className="modal-x" onClick={onClose} aria-label="Close">
@@ -131,10 +135,10 @@ function DetailSheet({ target, onClose }) {
                   ? <DetailStat label="Then vs now" val={`${data.peak.plays} → ${recentPlays}`}
                       sub={`${data.peak.period} vs ${recent.start === recent.end ? recent.start : `${recent.start}–${recent.end}`}`} />
                   : album
-                    ? <DetailStat label="Spread" val={`${Math.round((data.spread || 0) * 100)}%`} sub="how evenly plays fall across its tracks" />
+                    ? <DetailStat label="Spread" val={`${Math.round((data.spread || 0) * 100)}%`} sub="evenness across its tracks" />
                     : null}
-                <DetailStat label="First heard" val={_month(data.first)} />
-                <DetailStat label="Last played" val={_month(data.last)} sub={_ago(data.days_since_last)} />
+                <DetailStat label="First heard" val={historyDate(data.first)} fullDate />
+                <DetailStat label="Last played" val={historyDate(data.last)} sub={_ago(data.days_since_last)} fullDate />
               </div>
               <HistoryLine monthly={data.monthly} peakYear={data.peak.period} recent={recent} />
               {album && data.tracks && (
@@ -161,19 +165,21 @@ function DetailSheet({ target, onClose }) {
 /* The app-bar search. Typing still filters the track table; it also offers
    matching tracks and albums, and picking one opens its detail. */
 function SearchBox({ value, onChange, onOpen }) {
-  const [results, setResults] = useState(null);
+  const [response, setResponse] = useState(null);
   const [open, setOpen] = useState(false);
   const boxRef = useRef(null);
   const q = value.trim();
+  const results = response?.query === q ? response.results : null;
 
   useEffect(() => {
-    if (q.length < 2) { setResults(null); return; }
+    setResponse(null);
+    if (q.length < 2) return;
     let stale = false;
     const t = setTimeout(() => {
       fetch(`/api/search?q=${encodeURIComponent(q)}&limit=5`)
         .then((r) => (r.ok ? r.json() : null))
-        .then((d) => { if (!stale) setResults(d); })
-        .catch(() => {});
+        .then((d) => { if (!stale) setResponse(d ? { query: q, results: d } : null); })
+        .catch(() => { if (!stale) setResponse(null); });
     }, 180);
     return () => { stale = true; clearTimeout(t); };
   }, [q]);
@@ -199,7 +205,8 @@ function SearchBox({ value, onChange, onOpen }) {
           {results.tracks.length > 0 && <div className="search-group">Tracks</div>}
           {results.tracks.map((t) => (
             <button key={"t" + t.id} className="search-hit" role="option" aria-selected="false"
-                    onClick={() => pick({ kind: "track", id: t.id, title: t.track, artist: t.artist })}>
+                    onClick={() => pick({ kind: "track", id: t.id, title: t.track, artist: t.artist, album: t.album, artwork: t.artwork_url })}>
+              <AlbumArt album={t.album || t.track} src={t.artwork_url} size={30} />
               <span className="search-hit-main">{t.track}</span>
               <span className="search-hit-sub">{t.artist}</span>
               <span className="search-hit-n num">{t.plays}</span>
@@ -208,7 +215,8 @@ function SearchBox({ value, onChange, onOpen }) {
           {results.albums.length > 0 && <div className="search-group">Albums</div>}
           {results.albums.map((a) => (
             <button key={"a" + a.id} className="search-hit" role="option" aria-selected="false"
-                    onClick={() => pick({ kind: "album", id: a.id, title: a.album, artist: a.artist })}>
+                    onClick={() => pick({ kind: "album", id: a.id, title: a.album, artist: a.artist, artwork: a.artwork_url })}>
+              <AlbumArt album={a.album} src={a.artwork_url} size={30} />
               <span className="search-hit-main">{a.album}</span>
               <span className="search-hit-sub">{a.artist} · {a.track_count} tracks</span>
               <span className="search-hit-n num">{a.plays}</span>

@@ -356,13 +356,29 @@ const AUDIO_FEATURES = [
   ["danceability", "Danceability", "#69f0ae", "How suited a track is for dancing, based on tempo, rhythm steadiness, and beat strength."],
   ["acousticness", "Acousticness", "#ffab40", "Confidence that a track is acoustic — organic, unplugged recordings score high; electronic ones score low."],
 ];
+const AFX_DETAIL_FEATURES = [
+  ...AUDIO_FEATURES.map(([key, label]) => [key, label, afxValue]),
+  ["speechiness", "Speechiness", afxValue],
+  ["instrumentalness", "Instrumentalness", afxValue],
+  ["liveness", "Liveness", afxValue],
+  ["tempo", "Tempo", (v) => `${v.toFixed(1)} BPM`],
+  ["loudness", "Loudness", (v) => `${v.toFixed(1)} dB`],
+];
 function afxValue(value) {
   return Number.isFinite(value) ? value.toFixed(3) : "—";
 }
 function afxSource(source) {
   return source === "reccobeats" ? "ReccoBeats" : source === "exportify" ? "Spotify via Exportify" : source || "Source unavailable";
 }
-function AfxRows({ items, color, tail }) {
+function AfxUnusual({ track, feature, ranges }) {
+  const genre = track.genres?.[0];
+  const range = ranges[feature].get(genre);
+  const value = track.af[feature];
+  if (!range || !Number.isFinite(value) || (value >= range[0] && value <= range[1])) return null;
+  return <span className="afx-unusual" title="Outside the 5th–95th percentile for this primary genre. The audio data may match a different recording.">unusual for {genre}</span>;
+}
+
+function AfxRows({ items, color, tail, feature, ranges }) {
   if (!items.length) return <div className="dr-empty">No tracks with this feature</div>;
   return (
     <div className="afx-rows">
@@ -375,25 +391,30 @@ function AfxRows({ items, color, tail }) {
               <span className="afx-artist" title={t.artist}>{t.artist}</span>
             </span>
             <span className="afx-val">{afxValue(t._v)} · {tail} {Math.max(1, Math.ceil(tail === "top" ? t._topPercent : t._bottomPercent))}%</span>
+            <AfxUnusual track={t} feature={feature} ranges={ranges} />
             <span className="afx-bar" aria-hidden="true"><span style={{ left: (t._percentile * 100) + "%", background: color }} /></span>
           </summary>
           <div className="afx-detail">
             <div className="afx-detail-name">{t.track} — {t.artist}</div>
             <dl className="afx-values">
-              {AUDIO_FEATURES.map(([k, l]) => <div key={k}><dt>{l}</dt><dd>{afxValue(t.af[k])}</dd></div>)}
-              {Number.isFinite(t.af.tempo) && <div><dt>Tempo</dt><dd>{t.af.tempo.toFixed(1)} BPM</dd></div>}
-              {Number.isFinite(t.af.loudness) && <div><dt>Loudness</dt><dd>{t.af.loudness.toFixed(1)} dB</dd></div>}
+              {AFX_DETAIL_FEATURES.map(([k, l, format], i) => (
+                (i < AUDIO_FEATURES.length || Number.isFinite(t.af[k])) && (
+                  <div key={k}>
+                    <dt>{l}</dt>
+                    <dd>{format(t.af[k])}<AfxUnusual track={t} feature={k} ranges={ranges} /></dd>
+                  </div>
+                )
+              ))}
               {(t.af.mode === 0 || t.af.mode === 1) && <div><dt>Mode</dt><dd>{t.af.mode === 1 ? "Major" : "Minor"}</dd></div>}
             </dl>
             <p>{afxSource(t.af.source)} · model estimates</p>
-            {audioMoodQuadrant(t.af.energy, t.af.valence) && <p>Energy × valence: {audioMoodQuadrant(t.af.energy, t.af.valence).toLowerCase()} (midpoint sketch).</p>}
           </div>
         </details>
       ))}
     </div>
   );
 }
-function AfxExplainer({ distributions, sources }) {
+function AfxExplainer({ distributions, sources, quadrants }) {
   const [open, setOpen] = useState(() => typeof window.matchMedia === "function" && window.matchMedia("(min-width: 769px)").matches);
   return (
     <details className="afx-help" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
@@ -406,27 +427,34 @@ function AfxExplainer({ distributions, sources }) {
             return <li key={k}><strong>{l}.</strong> {description} {low && high ? <span className="afx-example">Low: {low.track} — {low.artist} ({afxValue(low._v)}). High: {high.track} — {high.artist} ({afxValue(high._v)}).</span> : "No rated examples in this library."}</li>;
           })}
         </ul>
-        <p>All four scales run from 0 to 1. These are model estimates from audio analysis, not hand labels. Sources in this library: {sources.length ? sources.map(afxSource).join(", ") : "unavailable"}. Expand a row for its source and inputs.</p>
+        <p>0–1 model estimates ({sources.length ? sources.map(afxSource).join(", ") : "source unknown"}), not hand labels.</p>
         <div className="afx-quadrant" role="group" aria-label="Energy by valence, midpoint 0.5">
           <div className="afx-quadrant-axis">Energy × valence · midpoint 0.5</div>
-          <div><strong>{audioMoodQuadrant(0.75, 0.25)}</strong><span>High energy · low valence</span></div>
-          <div><strong>{audioMoodQuadrant(0.75, 0.75)}</strong><span>High energy · high valence</span></div>
-          <div><strong>{audioMoodQuadrant(0.25, 0.25)}</strong><span>Low energy · low valence</span></div>
-          <div><strong>{audioMoodQuadrant(0.25, 0.75)}</strong><span>Low energy · high valence</span></div>
+          {[
+            [0.75, 0.25, "High energy · low valence"],
+            [0.75, 0.75, "High energy · high valence"],
+            [0.25, 0.25, "Low energy · low valence"],
+            [0.25, 0.75, "Low energy · high valence"],
+          ].map(([energy, valence, label]) => (
+            <div key={label}>
+              <strong>{quadrants.get(audioMoodQuadrant(energy, valence))?.join(" · ") || "No classifier tags"}</strong>
+              <span>{label}</span>
+            </div>
+          ))}
         </div>
-        <p>Energy and valence help inform mood tags, as in the scatter above. This quadrant is a simplified guide, not a mood verdict. Danceability and acousticness are separate axes.</p>
+        <p>Most common mood tags in each quadrant.</p>
       </div>
     </details>
   );
 }
-// `tracks` arrives already narrowed to the shared timeframe (dashboard.jsx).
-function AudioFeatureExtremes({ tracks, n = 100 }) {
+function AudioFeatureExtremes({ tracks, isInWindow = () => true, n = 100 }) {
   const [feat, setFeat] = useState("energy");
   const [key, label, color, desc] = AUDIO_FEATURES.find(([k]) => k === feat) || AUDIO_FEATURES[0];
-  const libraryTracks = tracks || [];
-  const distributions = useMemo(() => Object.fromEntries(AUDIO_FEATURES.map(([k]) => [k, audioFeatureDistribution(libraryTracks, k)])), [libraryTracks]);
-  const sources = useMemo(() => [...new Set((libraryTracks || []).filter((t) => t.af).map((t) => t.af.source || "Source unavailable"))].sort(), [libraryTracks]);
-  const rated = distributions[key];
+  const distributions = useMemo(() => Object.fromEntries(AUDIO_FEATURES.map(([k]) => [k, audioFeatureDistribution(tracks, k)])), [tracks]);
+  const ranges = useMemo(() => Object.fromEntries(AFX_DETAIL_FEATURES.map(([k]) => [k, audioGenreRanges(tracks, k)])), [tracks]);
+  const quadrants = useMemo(() => audioQuadrantMoods(tracks), [tracks]);
+  const sources = useMemo(() => [...new Set(tracks.filter((t) => t.af).map((t) => t.af.source || "Source unavailable"))].sort(), [tracks]);
+  const rated = useMemo(() => distributions[key].filter(isInWindow), [distributions, key, isInWindow]);
   // Descending groups retain the alphabetical order within exact ties.
   const top = useMemo(() => [...rated].sort((a, b) => b._v - a._v).slice(0, n), [rated, n]);
   const bottom = rated.slice(0, n);
@@ -446,17 +474,17 @@ function AudioFeatureExtremes({ tracks, n = 100 }) {
             <span className="card-meta">top &amp; bottom {n} · {count.toLocaleString()} rated tracks</span>
           </div>
         </div>
-        <AfxExplainer distributions={distributions} sources={sources} />
+        <AfxExplainer distributions={distributions} sources={sources} quadrants={quadrants} />
         <p style={{ margin: "0 0 16px", fontSize: 12.5, lineHeight: 1.55, color: "var(--muted-s)", maxWidth: 640 }}>{desc}</p>
-        <p className="afx-reading">The % is where a track sits in your library; the strip marks it from lowest to highest. Tap a row for all four values.</p>
+        <p className="afx-reading">% = position in your library.</p>
         <div className="afx-grid">
           <div>
             <div className="afx-col-title">Most {label.toLowerCase()}</div>
-            <div className="afx-scroll"><AfxRows items={top} color={color} tail="top" /></div>
+            <div className="afx-scroll"><AfxRows items={top} color={color} tail="top" feature={key} ranges={ranges} /></div>
           </div>
           <div>
             <div className="afx-col-title">Least {label.toLowerCase()}</div>
-            <div className="afx-scroll"><AfxRows items={bottom} color={color} tail="bottom" /></div>
+            <div className="afx-scroll"><AfxRows items={bottom} color={color} tail="bottom" feature={key} ranges={ranges} /></div>
           </div>
         </div>
       </div>

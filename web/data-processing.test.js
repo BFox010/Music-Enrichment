@@ -104,18 +104,6 @@ test("attachWindows leaves a track untouched when nothing scrobbled matches it",
   assert.equal(t.py, undefined);
 });
 
-test("buildDrill counts an alias-only scrobble against the track", () => {
-  const t = track("Clipse, Pharrell Williams", "So Far Ahead", [["clipse", "so far ahead"]]);
-  t.genres = ["Rap"];
-  const scrobbles = [
-    scrobble("Clipse", "So Far Ahead", "2025-01-01", { season: "winter", hour: 10, day_of_week: 2 }),
-  ];
-  const drill = buildDrill([t], scrobbles);
-  assert.equal(drill.season.winter.genres.Rap, 1);
-  assert.equal(drill.hour[10].genres.Rap, 1);
-  assert.equal(drill.dow[2].genres.Rap, 1);
-});
-
 test("buildCube resolves the track index for an alias-only scrobble", () => {
   const t = track("Clipse, Pharrell Williams", "So Far Ahead", [["clipse", "so far ahead"]]);
   const scrobbles = [scrobble("Clipse", "So Far Ahead", "2025-01-01", { hour: 5, day_of_week: 1 })];
@@ -192,27 +180,7 @@ test("attachWindows totals still match the scrobble count across alias splits", 
   assert.equal(Object.values(t.py).reduce((a, b) => a + b, 0), scrobbles.length);
 });
 
-test("buildDrill counts a contested scrobble once, against the name's owner", () => {
-  const scrobbles = [
-    scrobble("A", "song", "2020-01-01", { season: "winter", hour: 3, day_of_week: 1 }),
-  ];
-
-  // Both orders: the answer must come from who owns the name, not who is first.
-  for (const reversed of [false, true]) {
-    const real = track("A", "song", []);
-    real.genres = ["Rock"];
-    const merged = track("A B", "song", [["a", "song"]]);
-    merged.genres = ["Jazz"];
-
-    const drill = buildDrill(reversed ? [merged, real] : [real, merged], scrobbles);
-
-    assert.equal(drill.season.winter.total, 1);
-    assert.equal(drill.season.winter.genres.Rock, 1);
-    assert.equal(drill.season.winter.genres.Jazz, undefined);
-  }
-});
-
-test("buildDrill and buildCube agree with attachWindows on the same fixture", () => {
+test("buildCube agrees with attachWindows on the same fixture", () => {
   const real = track("A", "song", []);
   const merged = track("A B", "song", [["a", "song"]]);
   const rows = [real, merged];
@@ -222,11 +190,9 @@ test("buildDrill and buildCube agree with attachWindows on the same fixture", ()
   ];
 
   const cube = buildCube(rows, scrobbles);
-  const drill = buildDrill(rows, scrobbles);
   attachWindows(rows, scrobbles);
 
   assert.deepEqual(Array.from(cube.track), [0, 1]);
-  assert.equal(drill.season.winter.total, 2);
   const plays = (t) => Object.values(t.py || {}).reduce((a, b) => a + b, 0);
   assert.equal(plays(real) + plays(merged), scrobbles.length);
 });
@@ -240,10 +206,7 @@ test("scrobbleYearRange spans the years present", () => {
   assert.equal(scrobbleYearRange(undefined), "");
 });
 
-// #113: drill and cube cross-join tracks with scrobbles, so they're valid only
-// when both came from the same load. A single-file drop used to keep the
-// previous load's cube and drill alongside the new tracks.
-test("a single-file load clears the stale drill and cube", () => {
+test("a single-file load clears the cube", () => {
   const prev = {
     meta: { trackCount: 1, scrobbleCount: 1 },
     tracks: [{ artist: "Old" }],
@@ -254,19 +217,18 @@ test("a single-file load clears the stale drill and cube", () => {
 
   const next = loadedState(prev, tracksOnly);
   assert.equal(next.cube, null);
-  assert.equal(next.drill, null);
   assert.equal(next.data.tracks[0].artist, "New");
   assert.equal(next.data.scrobbles, prev.scrobbles, "the side not loaded is kept");
   assert.equal(next.data.meta.isSample, false);
 });
 
-test("a full load carries its own drill and cube", () => {
+test("a full load carries its own cube", () => {
   const both = processLibrary(
     [track("A", "T")],
     [scrobble("A", "T", "2026-03-01")],
   );
   const next = loadedState({ meta: {} }, both);
-  assert.ok(next.cube && next.drill);
+  assert.ok(next.cube);
   assert.equal(next.data.meta.scrobbleCount, 1);
 });
 
@@ -390,6 +352,47 @@ test("albumId matches the server's album ids", () => {
   assert.equal(albumId("Tame Impala", "Currents"), "dGFtZSBpbXBhbGEAY3VycmVudHM");
   assert.equal(albumId(" Beyoncé ", "Été"), "YmV5b25jw6kAw6l0w6k");
   assert.equal(albumId("", "x"), "");
+});
+
+test("album spread includes zero-play library tracks and matches server defaults", () => {
+  const tracks = [
+    ...[5, 2, 0].map((play, i) => ({ artist: i === 0 ? " A " : "A", album: "Record", play, week: i < 2 ? 1 : 0 })),
+    ...[0, 0].map((play) => ({ artist: "A", album: "Silent", play })),
+    { artist: "A", album: "Single", play: 20, week: 1 },
+    ...[1, 1].map((play) => normalizeTrack({ album: "Missing artist", play }, play)),
+  ];
+  const all = computeAlbums(tracks);
+  assert.deepEqual(all.map(({ album, track_count, plays, spread }) => [album, track_count, plays, spread]), [
+    ["Record", 3, 7, 0.545], ["Silent", 2, 0, 0],
+  ]);
+  const window = computeAlbums(tracks, { playOf: (t) => t.week, windowed: true });
+  assert.deepEqual(window.map(({ album, track_count, plays, spread }) => [album, track_count, plays, spread]), [
+    ["Record", 3, 2, 0.631],
+  ]);
+  tracks[1].week = 0;
+  assert.equal(computeAlbums(tracks, { playOf: (t) => t.week, windowed: true })[0].track_count, 3);
+});
+
+test("genre percentiles use finite values and only the primary genre", () => {
+  const tracks = Array.from({ length: 20 }, (_, i) => ({ genres: ["Rock", "Jazz"], af: { energy: i, valence: i < 19 ? i : null } }));
+  tracks.push({ genres: ["Rock"], af: { energy: Infinity } });
+  tracks.push({ genres: ["Jazz", "Rock"], af: { energy: 200 } });
+  const ranges = audioGenreRanges(tracks, "energy");
+  assert.deepEqual([...ranges.keys()], ["Rock"]);
+  const [low, high] = ranges.get("Rock");
+  assert.ok(Math.abs(low - 0.95) < 1e-9);
+  assert.ok(Math.abs(high - 18.05) < 1e-9);
+  assert.equal(audioGenreRanges(tracks, "valence").size, 0);
+});
+
+test("quadrant labels use observed classifier tags in count order", () => {
+  const tracks = [
+    { af: { energy: 0.9, valence: 0.6 }, moods: ["Moody", "Dance"], mood_source: "centroid" },
+    { af: { energy: 0.7, valence: 0.7 }, moods: ["Moody"], mood_source: "centroid" },
+    { af: { energy: 0.9, valence: 0.6 }, moods: ["Happy"], mood_source: "audit" },
+    { af: { energy: 0.5 }, moods: ["Sad"], mood_source: "centroid" },
+  ];
+  assert.deepEqual([...audioQuadrantMoods(tracks).values()], [["Moody", "Dance"]]);
 });
 
 test("audio feature tails include ties and strips use equal midranks", () => {

@@ -82,8 +82,20 @@ test("Enter on a header sorts, and on the artist cell filters, exactly once", ()
   const artistTh = r.root.findAllByType("th").find((th) => th.children[0] === "Artist");
   artistTh.props.onKeyDown(key("Enter"));
   assert.deepEqual(sorted, ["artist"]);
-  const span = r.root.findByProps({ "aria-label": "Filter by A" });
+  const span = r.root.findByProps({ className: "td-artist col-artist" }).findByProps({ "aria-label": "Filter by A" });
   assert.equal(span.props.onClick, undefined, "the cell's click handles the mouse; a span onClick would double-fire");
   span.props.onKeyDown(key("Enter"));
   assert.deepEqual(picked, ["A"]);
+});
+
+test("the stacked artist activates the same filter by touch and keyboard", () => {
+  const picked = [];
+  const r = renderTable(realm(), "plays", () => {}, (a) => picked.push(a));
+  const span = r.root.findByProps({ className: "td-sub" });
+  let stopped = 0;
+  const stop = { stopPropagation: () => stopped++ };
+  span.props.onClick(stop);
+  span.props.onKeyDown({ ...key("Enter"), ...stop });
+  assert.deepEqual(picked, ["A", "A"]);
+  assert.equal(stopped, 2);
 });

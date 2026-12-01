@@ -18,7 +18,7 @@ function FilterBar({ filters, onRemove, onClear, sort, onSort, onToggle, onRange
       <div className="fb-row">
         <span className="fb-label">Filters</span>
         <div className="fb-chips">
-          {entries.length === 0 && <span style={{ color: "var(--muted-s)", fontSize: 12.5 }}>None — showing the whole library. Click any chart element to filter.</span>}
+          {entries.length === 0 && <span style={{ color: "var(--muted-s)", fontSize: 12.5 }}>None</span>}
           {entries.map(([kind, val]) => (
             <span className="fchip" key={kind}>
               <span className="fc-kind">{FB_KIND_LABEL[kind] || kind}</span>{fmtVal(kind, val)}
@@ -155,10 +155,13 @@ function TrackTable({ rows, sort, onSort, onPickArtist, playOf, timeframe, onOpe
                 <td className="td-year r">{i + 1}</td>
                 <td className="td-track">
                   {onOpen && t.cid
-                    ? <span className="linkish" {...pressable(() => onOpen({ kind: "track", id: t.cid, title: t.track, artist: t.artist }), { label: "Open history for " + t.track })}>{t.track}</span>
+                    ? <span className="linkish" {...pressable(() => onOpen({ kind: "track", id: t.cid, title: t.track, artist: t.artist, album: t.album, artwork: t.art }), { label: "Open history for " + t.track })}>{t.track}</span>
                     : t.track}
                   {t.mood_source && <> <span className={"msrc " + t.mood_source}>{t.mood_source === "claude_batch" ? "claude" : t.mood_source}</span></>}
-                  <span className="td-sub">{t.artist}</span>
+                  <span className="td-sub" {...pressable((e) => {
+                    e.stopPropagation();
+                    onPickArtist(t.artist);
+                  }, { label: "Filter by " + t.artist })}>{t.artist}</span>
                 </td>
                 {/* The span takes focus so the cell keeps its role. Don't give it an
                     onClick too: the click bubbles to the cell and toggles twice. */}

@@ -51,9 +51,9 @@ function pageFromHash() {
 /* Pages that can't follow the shared timeframe say why instead of showing all
    time under a "This month" label (#59). */
 const TF_IGNORED = {
-  coverage: "Coverage describes the whole library, so it ignores the timeframe.",
-  seasonal: "Seasonal favorites always covers your full history.",
-  forgotten: "Forgotten favorites compares your peak year with recent years, so it always uses your full history.",
+  coverage: "Whole library",
+  seasonal: "Full history",
+  forgotten: "Full history",
 };
 
 /* One timeframe for every page (#59): set it anywhere and it follows you until
@@ -82,7 +82,7 @@ function TimeframeSlicer({ timeframe, onChange, page }) {
         ? ignored
         : timeframe === "all"
           ? "All recorded scrobbles"
-          : <>Plays counted within <b>{label.toLowerCase()}</b>{ANCHOR.stale ? <> ({anchorPeriodKey(timeframe)})</> : null} · every page follows it</>}
+          : <>Plays in <b>{label.toLowerCase()}</b>{ANCHOR.stale ? <> ({anchorPeriodKey(timeframe)})</> : null}</>}
       {!ignored && ANCHOR.stale && ANCHOR.dataEnd ? <> · data through <b>{ANCHOR.dataEnd}</b></> : null}
     </span>
   );
@@ -152,7 +152,6 @@ function App() {
   const [detail, setDetail] = useState(null);  // { kind, id, … } for DetailSheet (#140)
   const closeDetail = useCallback(() => setDetail(null), []);
   const [filters, setFilters] = useState({ genre: "", mood: "", tag: "", decade: "", artist: "", firstFrom: "", firstTo: "" });
-  const [drill, setDrill] = useState(() => window.MUSIC_DATA && window.MUSIC_DATA.drill || null);
   const [cube, setCube] = useState(() => window.MUSIC_DATA && window.MUSIC_DATA.cube || null);
   // Overview cross-filter. Each dimension is independent, so "Tuesdays at 9am
   // in summer" is expressible; null means that dimension is unconstrained.
@@ -173,6 +172,9 @@ function App() {
   // every API-backed page drops its cached response and re-fetches (#112).
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [isLoadingLive, setIsLoadingLive] = useState(true);
+  const [isLiveLibrary, setIsLiveLibrary] = useState(false);
+  const { syncStatus, syncNow, fetchSyncStatus } = useSyncStatus(refreshVersion);
+  const syncedAt = lastSyncDate(syncStatus?.last_sync);
   const fileRef = useRef(null);
   const dragDepth = useRef(0);
 
@@ -188,7 +190,7 @@ function App() {
 
      `input` is {tracksText, scrobblesText} (raw JSONL, parsed in the worker)
      or {trRows, scRows} (pre-parsed rows from a drop, which may be a plain
-     JSON array). Resolves to {nt, ns, drill, cube}, or null when a newer
+     JSON array). Resolves to {nt, ns, cube}, or null when a newer
      load claimed the generation first. */
   const runProcessLibrary = useCallback((input) => {
     const myGen = ++loadGenRef.current;
@@ -212,7 +214,7 @@ function App() {
         const m = e.data || {};
         if (m.ok) {
           adoptAnchor(m.anchor);
-          resolve({ nt: m.nt, ns: m.ns, drill: m.drill, cube: m.cube });
+          resolve({ nt: m.nt, ns: m.ns, cube: m.cube });
         }
         else runSync();
       };
@@ -221,15 +223,11 @@ function App() {
     });
   }, []);
 
-  /* One path for every load's result (live fetch, refresh, file drop); see
-     loadedState() in data-processing.js for why a partial load clears the
-     drill and cube. Returns false when the load produced nothing. */
-  const applyLoad = useCallback((result) => {
+  const applyLoad = useCallback((result, live = false) => {
     if (!result || (!result.nt && !result.ns)) return false;
     setData((d) => loadedState(d, result).data);
-    const views = loadedState({ meta: {} }, result);
-    setDrill(views.drill);
-    setCube(views.cube);
+    setCube(result.cube || null);
+    if (!live || result.nt) setIsLiveLibrary(live);
     return true;
   }, []);
 
@@ -328,7 +326,11 @@ function App() {
   useEffect(() => {
     const onPop = () => { const id = pageFromHash() || "overview"; if (id !== pageRef.current) setPage(id); };
     window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
+    window.addEventListener("hashchange", onPop);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      window.removeEventListener("hashchange", onPop);
+    };
   }, []);
 
   /* Re-reads the live library after the server's data changed. Shared by
@@ -341,7 +343,7 @@ function App() {
       ]);
       const tracksText = tr.status === "fulfilled" ? tr.value : null;
       const scrobblesText = sc.status === "fulfilled" ? sc.value : null;
-      applyLoad(await runProcessLibrary({ tracksText, scrobblesText }));
+      applyLoad(await runProcessLibrary({ tracksText, scrobblesText }), true);
     } catch (e) { /* live fetch optional */ }
     setRefreshVersion((v) => v + 1);
   }, [runProcessLibrary, applyLoad]);
@@ -413,7 +415,7 @@ function App() {
 
         const result = await runProcessLibrary({ tracksText, scrobblesText });
         if (cancelled) return;
-        if (applyLoad(result)) showToast("Loaded your live library from the repo");
+        if (applyLoad(result, true)) showToast("Loaded your live library from the repo");
         setIsLoadingLive(false);
       } catch (e) { if (!cancelled) setIsLoadingLive(false); /* sample stays */ }
     })();
@@ -441,11 +443,7 @@ function App() {
 
   /* windowed play count for the active timeframe */
   const playOf = useCallback((t) => playInWindow(t, timeframe), [timeframe]);
-  // Client-computed pages (Albums, audio extremes) see only what was played in the window.
-  const tracksInWindow = useMemo(
-    () => (timeframe === "all" ? tracks : tracks.map((t) => ({ ...t, play: playOf(t) })).filter((t) => t.play > 0)),
-    [tracks, timeframe, playOf],
-  );
+  const isInWindow = useCallback((t) => timeframe === "all" || playOf(t) > 0, [timeframe, playOf]);
   const win = windowParam(timeframe);
 
   /* Computed from the WHOLE library, so colors survive filtering and selection. */
@@ -649,9 +647,10 @@ function App() {
         <div className="appbar-brand">
           <span className="appbar-logo">🎵</span>
           <h1>Music Dashboard</h1>
-          <div className="appbar-meta">
-            <span>{nf(tracks.length)} tracks · {nf(scrobbles.total)} scrobbles · {scrobbleYearRange(scrobbles.byYear) || meta.scrobbleRange}</span>
+          <div className={"appbar-meta" + (syncedAt ? " has-sync" : "")}>
+            <span className="appbar-counts">{nf(tracks.length)} tracks · {nf(scrobbles.total)} scrobbles · {scrobbleYearRange(scrobbles.byYear) || meta.scrobbleRange}</span>
             <span className={"pill-live" + (isLoadingLive ? " loading" : meta.isSample ? "" : " real")}>{isLoadingLive ? "loading library…" : meta.isSample ? "sample data" : "live data"}</span>
+            {syncedAt && <time className="appbar-sync" dateTime={syncedAt.toISOString()} title={syncedAt.toLocaleString()}>synced {relativeTime(syncedAt, syncNow, "narrow")}</time>}
           </div>
         </div>
         <div className="appbar-actions">
@@ -806,19 +805,19 @@ function App() {
         {/* ── PAGE: Audio Features ────────────────────────────────── */}
         <div style={{ display: page === "audio" ? "" : "none" }}>
           {AudioFeaturesChart && <AudioFeaturesChart active={page === "audio"} refreshVersion={refreshVersion} win={win} />}
-          <AudioFeatureExtremes tracks={tracksInWindow} />
+          <AudioFeatureExtremes tracks={tracks} isInWindow={isInWindow} />
         </div>
 
         {/* ── PAGE: Albums ────────────────────────────────────────── */}
         <div style={{ display: page === "albums" ? "" : "none" }}>
-          {AlbumsPage && <AlbumsPage active={page === "albums"} tracks={tracksInWindow} onOpen={setDetail} />}
+          {AlbumsPage && <AlbumsPage active={page === "albums"} tracks={tracks} playOf={playOf} win={win} live={isLiveLibrary} refreshVersion={refreshVersion} onOpen={setDetail} />}
         </div>
 
         {/* ── PAGE: Seasonal Favorites ────────────────────────────── */}
         <div style={{ display: page === "seasonal" ? "" : "none" }}>
           <div className="page-intro">
             <h2 className="page-title">Seasonal favorites</h2>
-            <p className="page-lede">How each season sounds and when you listen in it, across every year of your history.</p>
+            <p className="page-lede">How you listen, season by season.</p>
           </div>
           {SeasonalPage && <SeasonalPage active={page === "seasonal"} refreshVersion={refreshVersion} onOpen={setDetail} />}
         </div>
@@ -894,7 +893,7 @@ function App() {
 
         {/* ── PAGE: Scrobble Sync ─────────────────────────────────── */}
         <div style={{ display: page === "sync" ? "" : "none" }}>
-          <ScrobbleSync onSynced={reloadLiveLibrary} refreshVersion={refreshVersion} onRefresh={doRefresh} refreshing={refreshing} onLoadFiles={() => fileRef.current && fileRef.current.click()} />
+          <ScrobbleSync status={syncStatus} now={syncNow} fetchStatus={fetchSyncStatus} onSynced={reloadLiveLibrary} onRefresh={doRefresh} refreshing={refreshing} onLoadFiles={() => fileRef.current && fileRef.current.click()} />
         </div>
 
         {/* ── Persistent overlays ─────────────────────────────────── */}
@@ -905,7 +904,7 @@ function App() {
           </div>
         </div>
         <div className={"toast" + (toast ? " show" : "")}>{toast}</div>
-        {detail && <DetailSheet target={detail} onClose={closeDetail} />}
+        {detail && <DetailSheet key={detail.kind + ":" + detail.id} target={detail} onClose={closeDetail} />}
 
         {infoOpen && ReactDOM.createPortal(
           <div className="modal-scrim" onClick={() => setInfoOpen(false)}>
@@ -976,21 +975,25 @@ function App() {
 
 const _REL_UNITS = [["year", 31536000], ["month", 2592000], ["week", 604800], ["day", 86400], ["hour", 3600], ["minute", 60]];
 
-function relativeTime(date, now) {
+function relativeTime(date, now, style = "long") {
   // Clamped: a stamp just ahead of a stale `now` (or a skewed clock) is "just now".
   const secs = Math.min(0, (date.getTime() - now) / 1000);
-  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: style === "narrow" ? "always" : "auto", style });
   for (const [unit, size] of _REL_UNITS) {
     if (Math.abs(secs) >= size) return rtf.format(Math.round(secs / size), unit);
   }
   return "just now";
 }
 
-/* When the server last completed a sync. Not a staleness verdict: that stays
-   ANCHOR.stale, which is about the newest play, not the newest fetch. */
+function lastSyncDate(lastSync) {
+  if (!lastSync?.synced_at) return null;
+  const date = new Date(lastSync.synced_at);
+  return isNaN(date) ? null : date;
+}
+
 function LastSync({ lastSync, now }) {
-  const at = lastSync && new Date(lastSync.synced_at);
-  if (!at || isNaN(at)) {
+  const at = lastSyncDate(lastSync);
+  if (!at) {
     return <div className="sync-sub sync-last">Last synced: no successful sync recorded yet</div>;
   }
   const n = lastSync.new;
@@ -1003,25 +1006,36 @@ function LastSync({ lastSync, now }) {
   );
 }
 
-function ScrobbleSync({ onSynced, refreshVersion, onRefresh, refreshing, onLoadFiles }) {
-  const [status, setStatus] = useState(null);
-  const [syncing, setSyncing] = useState(false);
-  const [result, setResult] = useState(null);
-  const [error, setError] = useState(null);
-  const [now, setNow] = useState(() => Date.now());
+function useSyncStatus(refreshVersion) {
+  const [syncStatus, setSyncStatus] = useState(null);
+  const [syncNow, setSyncNow] = useState(Date.now);
+  const latestRequest = useRef(0);
 
-  const fetchStatus = useCallback(async () => {
+  const fetchSyncStatus = useCallback(async () => {
+    const request = ++latestRequest.current;
     try {
       const r = await fetch("/api/lastfm/status");
-      if (r.ok) { setStatus(await r.json()); setNow(Date.now()); }
+      if (!r.ok) return;
+      const status = await r.json();
+      if (request === latestRequest.current) {
+        setSyncStatus(status);
+        setSyncNow(Date.now());
+      }
     } catch (e) { /* server not running */ }
   }, []);
 
-  useEffect(() => { fetchStatus(); }, [fetchStatus, refreshVersion]);
+  useEffect(() => { fetchSyncStatus(); }, [fetchSyncStatus, refreshVersion]);
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 60000);
-    return () => clearInterval(id);
+    const id = setInterval(() => setSyncNow(Date.now()), 60000);
+    return () => { clearInterval(id); latestRequest.current++; };
   }, []);
+  return { syncStatus, syncNow, fetchSyncStatus };
+}
+
+function ScrobbleSync({ status, now, fetchStatus, onSynced, onRefresh, refreshing, onLoadFiles }) {
+  const [syncing, setSyncing] = useState(false);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState(null);
 
   const doSync = async () => {
     setSyncing(true);

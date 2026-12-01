@@ -17,11 +17,16 @@ const React = require("react");
 const TestRenderer = require("react-test-renderer");
 const { transformSync } = require("esbuild");
 
-const SRC = fs.readFileSync(path.join(__dirname, "echarts-charts.jsx"), "utf8");
-const COMPILED = transformSync(SRC, {
-  loader: "jsx", jsx: "transform",
-  jsxFactory: "React.createElement", jsxFragment: "React.Fragment",
-}).code;
+function compile(file) {
+  return transformSync(fs.readFileSync(path.join(__dirname, file), "utf8"), {
+    loader: "jsx", jsx: "transform",
+    jsxFactory: "React.createElement", jsxFragment: "React.Fragment",
+  }).code;
+}
+const COMPILED = compile("echarts-charts.jsx");
+const DETAIL = compile("detail.jsx");
+const CHARTS = compile("charts.jsx");
+const PROCESSING = fs.readFileSync(path.join(__dirname, "data-processing.js"), "utf8");
 const COMPONENTS = ["ListeningMap", "AudioFeaturesChart", "SaturationChart", "TagConstellation"];
 
 // One API response per endpoint, shaped like app.main's.
@@ -32,17 +37,24 @@ const API = {
     histograms: { energy: [{ bin_start: 0.0, count: 2 }] },
   },
   "/api/saturation": [{ tier: "1", count: 5 }],
+  "/api/timeline": [{ period: "2024", plays: 4 }],
   "/api/tag-graph": { nodes: [{ tag: "dub", count: 20 }, { tag: "techno", count: 18 }],
     edges: [{ source: "dub", target: "techno", weight: 3 }] },
+};
+const SEASON_API = {
+  total: 20, share: 0.3, plays_per_day: 2, years: [], active_days: 10, artists: 1, discoveries: 1,
+  defining: { genres: [], moods: [], artists: [] }, top_tracks: [], staples: [],
 };
 
 /** A browser-ish realm with the chart module loaded and every side effect recorded. */
 function makeRealm() {
-  const rec = { scripts: [], instances: [], events: [], pollTimers: 0, fetches: [] };
+  const rec = { scripts: [], instances: [], events: [], observers: new Map(), pollTimers: 0, fetches: [] };
   const listeners = {};
   const ctx = {
     React, console, Promise, Math, JSON, Object, Array, Number, String, Map, Set, Error, isFinite,
-    Infinity,
+    Infinity, TextEncoder, btoa,
+    ReactDOM: { createPortal: (child) => child },
+    location: { hash: "" },
     getComputedStyle: () => ({ getPropertyValue: () => "" }),
     requestAnimationFrame: (cb) => setTimeout(cb, 0),
     cancelAnimationFrame: (id) => clearTimeout(id),
@@ -56,12 +68,19 @@ function makeRealm() {
     addEventListener: (t, fn) => { (listeners[t] ||= []).push(fn); },
     removeEventListener: (t, fn) => { listeners[t] = (listeners[t] || []).filter((f) => f !== fn); },
     dispatchEvent: (e) => { rec.events.push(e.type); (listeners[e.type] || []).forEach((f) => f(e)); },
+    ResizeObserver: class {
+      constructor(callback) { this.callback = callback; }
+      observe(element) { this.element = element; rec.observers.set(element, this.callback); }
+      disconnect() { rec.observers.delete(this.element); }
+    },
+    Kpi: () => null,
     fetch: async (url) => {
       rec.fetches.push(url);
       const key = Object.keys(API).find((k) => url.startsWith(k));
       return { ok: true, json: async () => API[key] };
     },
     document: {
+      addEventListener() {}, removeEventListener() {},
       createElement: () => ({}),
       head: { appendChild: (s) => rec.scripts.push(s) },
       documentElement: {},
@@ -69,10 +88,12 @@ function makeRealm() {
   };
   ctx.window = ctx;
   ctx.echartsStub = {
-    init: () => {
+    init: (element) => {
       const inst = {
+        element,
         options: [],
-        setOption(o) { this.options.push(o); },
+        setOption(o) { this.options.push(o); this.latest = o; },
+        clear() { this.latest = null; },
         resize() {}, dispose() {}, on() {},
         getWidth: () => 800, getHeight: () => 400,
         getModel: () => ({ getSeriesByIndex: () => null }),
@@ -82,10 +103,13 @@ function makeRealm() {
     },
   };
   vm.createContext(ctx);
+  vm.runInContext(PROCESSING, ctx, { filename: "data-processing.js" });
+  vm.runInContext(`(function(){\n${CHARTS}\n;window.AudioFeatureExtremes=AudioFeatureExtremes;})();`, ctx);
   vm.runInContext(
-    `(function(){\n${COMPILED}\n;${COMPONENTS.map((n) => `window.${n}=${n};`).join("")}})();`,
+    `(function(){\n${COMPILED}\n;${[...COMPONENTS, "TimelineChart", "SeasonalPage", "AlbumArt", "useEChart", "themeVars", "ChartLoading", "escapeHtml"].map((n) => `window.${n}=${n};`).join("")}})();`,
     ctx, { filename: "echarts-charts.jsx" },
   );
+  vm.runInContext(`(function(){\n${DETAIL}\n;window.SearchBox=SearchBox;window.DetailSheet=DetailSheet;})();`, ctx);
   return { ctx, rec };
 }
 
@@ -102,7 +126,7 @@ async function mount(realm, name, props) {
   let renderer;
   await TestRenderer.act(async () => {
     renderer = TestRenderer.create(React.createElement(realm.ctx[name], { active: true, ...props }), {
-      createNodeMock: () => ({ clientWidth: 800, clientHeight: 400 }),
+      createNodeMock: () => ({ clientWidth: 800, clientHeight: 400, style: {}, focus() {} }),
     });
   });
   // Two passes: without knownYears the Listening Map learns its year list first.
@@ -170,6 +194,231 @@ test("without known years the Listening Map learns them first", async () => {
     assert.deepEqual(realm.rec.fetches, ["/api/time-of-day", "/api/time-of-day?year=2024"]);
   } finally {
     await TestRenderer.act(async () => renderer.unmount());
+  }
+});
+
+test("timeframe changes to empty clear every previous chart series", async () => {
+  const cases = [
+    ["TimelineChart", []],
+    ["ListeningMap", { years: [], calendar: [], hour_weekday: [] }],
+    ["AudioFeaturesChart", { scatter: [], histograms: {} }],
+    ["TagConstellation", { nodes: [], edges: [] }],
+  ];
+  for (const [name, empty] of cases) {
+    const realm = makeRealm();
+    const { ctx, rec } = realm;
+    ctx.echarts = ctx.echartsStub;
+    const fetch = ctx.fetch;
+    ctx.fetch = (url) => url.includes("window=") ? Promise.resolve({ ok: true, json: async () => empty }) : fetch(url);
+    const renderer = await mount(realm, name, { knownYears: [2024] });
+    try {
+      assert.ok(await waitFor(() => rec.instances.every((i) => i.latest?.series.length)), name);
+      await TestRenderer.act(async () => renderer.update(React.createElement(ctx[name], { active: true, knownYears: [2024], win: "2023" })));
+      assert.ok(rec.instances.every((i) => i.latest === null), name);
+      assert.ok(renderer.root.findAllByProps({ className: "empty" }).length, name);
+    } finally {
+      await TestRenderer.act(async () => renderer.unmount());
+    }
+  }
+});
+
+test("the listening calendar recomputes orientation, cell size and height on container resize", async () => {
+  const realm = makeRealm();
+  realm.ctx.echarts = realm.ctx.echartsStub;
+  const renderer = await mount(realm, "ListeningMap", { knownYears: [2024] });
+  try {
+    const calendar = realm.rec.instances[0];
+    const el = calendar.element;
+    assert.equal(calendar.latest.calendar[0].orient, "horizontal");
+    const wideHeight = el.style.height;
+    el.clientWidth = 305;
+    await TestRenderer.act(async () => realm.rec.observers.get(el)());
+    assert.equal(calendar.latest.calendar[0].orient, "vertical");
+    assert.equal(calendar.latest.calendar[0].cellSize[0], 36);
+    assert.ok(parseInt(el.style.height) > parseInt(wideHeight));
+    el.clientWidth = 599;
+    await TestRenderer.act(async () => realm.rec.observers.get(el)());
+    assert.equal(calendar.latest.calendar[0].orient, "horizontal");
+    assert.equal(calendar.latest.calendar[0].cellSize[0], 10);
+    assert.equal(realm.rec.fetches.length, 1);
+  } finally {
+    await TestRenderer.act(async () => renderer.unmount());
+  }
+});
+
+test("search hides the old query's results during debounce and after failure", async () => {
+  const realm = makeRealm();
+  const { ctx } = realm;
+  let finishBeta;
+  const artwork = "https://example.test/album.jpg";
+  const results = { tracks: [{ id: "one", track: "Track", album: "Record", artist: "A", artwork_url: artwork }], albums: [] };
+  ctx.fetch = (url) => {
+    if (url.includes("q=alpha")) return Promise.resolve({ ok: true, json: async () => results });
+    if (url.includes("q=beta")) return new Promise((resolve) => { finishBeta = resolve; });
+    return Promise.reject(new Error("offline"));
+  };
+  const onChange = () => {};
+  const onOpen = () => assert.fail("search opened a stale result");
+  const renderer = await mount(realm, "SearchBox", { value: "alpha", onChange, onOpen });
+  const changeQuery = (value) => renderer.update(React.createElement(ctx.SearchBox, { value, onChange, onOpen }));
+  const hits = () => renderer.root.findAllByProps({ className: "search-hit" });
+  try {
+    TestRenderer.act(() => renderer.root.findByType("input").props.onFocus());
+    assert.ok(await waitFor(() => hits().length === 1));
+    assert.equal(hits()[0].findByType("img").props.src, artwork);
+    TestRenderer.act(() => changeQuery("beta"));
+    assert.equal(hits().length, 0);
+    assert.ok(await waitFor(() => finishBeta));
+    TestRenderer.act(() => changeQuery("gamma"));
+    await TestRenderer.act(async () => finishBeta({ ok: true, json: async () => results }));
+    await TestRenderer.act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    assert.equal(hits().length, 0);
+  } finally {
+    await TestRenderer.act(async () => renderer.unmount());
+  }
+});
+
+test("a replacement album cover loads after the first URL fails", async () => {
+  const realm = makeRealm();
+  const { ctx } = realm;
+  const renderer = await mount(realm, "AlbumArt", { album: "Record", src: "broken" });
+  try {
+    TestRenderer.act(() => renderer.root.findByType("img").props.onError());
+    assert.equal(renderer.root.findByProps({ className: "album-art" }).children[0], "R");
+    TestRenderer.act(() => renderer.update(React.createElement(ctx.AlbumArt, { album: "Record", src: "fixed" })));
+    const img = renderer.root.findByType("img");
+    assert.equal(img.props.src, "fixed");
+    assert.equal(img.props.referrerPolicy, "no-referrer");
+  } finally {
+    await TestRenderer.act(async () => renderer.unmount());
+  }
+});
+
+test("the Albums page can add server artwork to its client-computed rows", async () => {
+  const realm = makeRealm();
+  const { ctx } = realm;
+  const opened = [];
+  const artwork = "https://example.test/record.jpg";
+  const id = ctx.albumId("A", "Record");
+  ctx.fetch = async () => ({
+    ok: true,
+    json: async () => [{ artist: "A", album: "Record", id, artwork_url: artwork }],
+  });
+  const tracks = [2, 0, 1].map((play) => ({ artist: "A", album: "Record", play }));
+  const renderer = await mount(realm, "AlbumsPage", { tracks, live: true, onOpen: (target) => opened.push(target) });
+  try {
+    const row = renderer.root.findByProps({ "aria-label": "Open history for Record" });
+    assert.equal(row.findByType("img").props.src, artwork);
+    assert.equal(row.findByProps({ className: "album-artist" }).children.join(""), "A · 3 tracks");
+    TestRenderer.act(() => row.props.onClick());
+    assert.equal(opened[0].id, id);
+  } finally {
+    await TestRenderer.act(async () => renderer.unmount());
+  }
+});
+
+test("audio extremes use library ranks and show genre outliers in the row and details", async () => {
+  const realm = makeRealm();
+  const tracks = Array.from({ length: 20 }, (_, i) => ({
+    i, artist: "A", track: String(i), genres: ["Rock"], af: { energy: i / 19 },
+  }));
+  const renderer = await mount(realm, "AudioFeatureExtremes", { tracks, isInWindow: (t) => t.i === 19 });
+  try {
+    const rows = renderer.root.findAllByProps({ className: "afx-row" });
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].findByProps({ className: "afx-val" }).children.join(""), "1.000 · top 5%");
+    assert.equal(rows[0].findByProps({ className: "afx-bar" }).children[0].props.style.left, "97.5%");
+    assert.match(rows[0].findByProps({ className: "afx-unusual" }).props.title, /different recording/);
+    const detail = renderer.root.findAllByProps({ className: "afx-detail" })[0];
+    assert.equal(detail.findByProps({ className: "afx-unusual" }).children.join(""), "unusual for Rock");
+  } finally {
+    await TestRenderer.act(async () => renderer.unmount());
+  }
+});
+
+test("Seasonal restores tabs from the hash and an older request cannot refill its cache", async () => {
+  const realm = makeRealm();
+  const { ctx, rec } = realm;
+  ctx.location.hash = "#seasonal/summer";
+  const pending = [];
+  ctx.fetch = (url) => {
+    rec.fetches.push(url);
+    return new Promise((resolve) => pending.push((data) => resolve({ ok: true, json: async () => data })));
+  };
+  const renderer = await mount(realm, "SeasonalPage");
+  const render = (active, refreshVersion) => renderer.update(React.createElement(ctx.SeasonalPage, { active, refreshVersion }));
+  const changeHash = (hash, event) => {
+    ctx.location.hash = hash;
+    ctx.dispatchEvent({ type: event });
+  };
+  const selected = () => renderer.root.findByProps({ role: "tab", "aria-selected": true }).children.join("");
+  try {
+    assert.equal(selected(), "Summer");
+    TestRenderer.act(() => render(false, 1));
+    TestRenderer.act(() => render(true, 1));
+    assert.equal(pending.length, 2);
+    await TestRenderer.act(async () => pending[1]({ total: 0 }));
+    await TestRenderer.act(async () => pending[0](SEASON_API));
+    TestRenderer.act(() => changeHash("#seasonal/fall", "hashchange"));
+    assert.equal(selected(), "Fall");
+    assert.equal(pending.length, 3);
+    TestRenderer.act(() => changeHash("#seasonal/summer", "popstate"));
+    assert.equal(selected(), "Summer");
+    assert.equal(renderer.root.findByProps({ className: "big" }).children.join(""), "No summer plays yet");
+    assert.equal(pending.length, 3);
+  } finally {
+    await TestRenderer.act(async () => renderer.unmount());
+  }
+});
+
+test("Seasonal shows optional albums with artwork and opens album history", async () => {
+  const realm = makeRealm();
+  const { ctx } = realm;
+  const open = [];
+  let data = SEASON_API;
+  const artwork = "https://example.test/album.jpg";
+  const album = { id: "album", album: "Record", artist: "A", plays: 20, artwork_url: artwork };
+  ctx.location.hash = "#seasonal/summer";
+  ctx.fetch = async () => ({ ok: true, json: async () => data });
+  const onOpen = (target) => open.push(target);
+  const renderer = await mount(realm, "SeasonalPage", { onOpen });
+  try {
+    assert.doesNotMatch(JSON.stringify(renderer.toJSON()), /Most played albums/);
+    data = { ...SEASON_API, top_albums: [album] };
+    await TestRenderer.act(async () => renderer.update(React.createElement(ctx.SeasonalPage, { active: true, refreshVersion: 1, onOpen })));
+    const row = renderer.root.findByProps({ "aria-label": "Open history for Record" });
+    assert.equal(row.findByType("img").props.src, artwork);
+    TestRenderer.act(() => row.props.onClick());
+    assert.equal(open[0].kind, "album");
+    assert.equal(open[0].id, "album");
+    assert.equal(open[0].artwork, artwork);
+  } finally {
+    await TestRenderer.act(async () => renderer.unmount());
+  }
+});
+
+test("track and album histories show the API cover and complete dates", async () => {
+  for (const kind of ["track", "album"]) {
+    const realm = makeRealm();
+    const { ctx } = realm;
+    const artwork = "https://example.test/history.jpg";
+    ctx.fetch = async () => ({
+      ok: true,
+      json: async () => ({
+        album: "Record", track: "Song", artist: "A", total: 2, peak: {}, monthly: [],
+        first: "2020-09-19T02:00:00Z", last: "2024-06-18T12:00:00Z", artwork_url: artwork,
+      }),
+    });
+    const renderer = await mount(realm, "DetailSheet", { target: { kind, id: "one" }, onClose() {} });
+    try {
+      assert.equal(renderer.root.findByType("img").props.src, artwork);
+      const dates = renderer.root.findAllByProps({ className: "detail-stat-val num detail-date" }).map((t) => t.children[0]);
+      assert.deepEqual(dates, ["2020-09-19", "2024-06-18"].map((iso) =>
+        new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })
+      ));
+    } finally {
+      await TestRenderer.act(async () => renderer.unmount());
+    }
   }
 });
 

@@ -56,7 +56,7 @@ function ensureECharts() {
 }
 
 /* ── shared ECharts mount hook ── */
-function useEChart(ref) {
+function useEChart(ref, onWidth) {
   const chartRef = useRef(null);
   // ECharts can finish loading after a view's data has already arrived, in which
   // case the render effect bailed on a null instance and nothing would wake it.
@@ -69,7 +69,12 @@ function useEChart(ref) {
   useEffect(() => {
     let cancelled = false;
     let ro;
-    const onResize = () => chartRef.current?.resize();
+    const onResize = () => {
+      const el = ref.current;
+      if (!el?.clientWidth) return;
+      onWidth?.(el.clientWidth);
+      chartRef.current?.resize();
+    };
     // ECharts is loaded lazily (deferred, off the first-paint critical path), so
     // wait on the loader. This used to poll window.echarts every 50 ms; when the
     // CDN failed, every mounted chart polled forever with nothing on screen to
@@ -78,15 +83,13 @@ function useEChart(ref) {
       if (cancelled || chartRef.current || !ref.current || !lib) return;
       chartRef.current = lib.init(ref.current, null, { renderer: "canvas" });
       setReady((n) => n + 1);
+      if (ref.current.clientWidth) onWidth?.(ref.current.clientWidth);
       window.addEventListener("resize", onResize);
       // The container is often 0×0 at init time (skeleton showing, or the page
       // hidden via display:none). Observe it and resize once it gains real size
       // so the chart fills its card instead of rendering into a 0-height canvas.
       if (typeof ResizeObserver !== "undefined") {
-        ro = new ResizeObserver(() => {
-          const el = ref.current;
-          if (el && el.clientWidth && el.clientHeight) chartRef.current?.resize();
-        });
+        ro = new ResizeObserver(onResize);
         ro.observe(ref.current);
       }
     }
@@ -98,7 +101,7 @@ function useEChart(ref) {
       chartRef.current?.dispose();
       chartRef.current = null;
     };
-  }, []);
+  }, [ref, onWidth]);
   return chartRef;
 }
 
@@ -151,13 +154,18 @@ function TimelineChart({ active, refreshVersion = 0, win = "" }) {
     let stale = false;
     fetch(`/api/timeline?by=${by}${winQ(win)}`)
       .then((r) => r.ok ? r.json() : Promise.reject(r.statusText))
-      .then((d) => { __timelineState.data[key] = d || []; if (!stale) setRows(d || []); })
+      .then((d) => {
+        if (stale) return;
+        __timelineState.data[key] = d || [];
+        setRows(__timelineState.data[key]);
+      })
       .catch(() => { if (!stale) setRows([]); });
     return () => { stale = true; };
   }, [active, by, refreshVersion, win]);
 
   useEffect(() => {
-    if (!active || !chart.current || !rows?.length) return;
+    if (!active || !chart.current) return;
+    if (!rows?.length) { chart.current.clear(); return; }
     chart.current.resize();
     const c = themeVars();
     const periods = rows.map((d) => d.period);
@@ -204,8 +212,9 @@ function TimelineChart({ active, refreshVersion = 0, win = "" }) {
             <span className="card-meta">scrobbles over time</span>
           </div>
         </div>
-        <div className="echart-wrap" ref={elRef} role="img" aria-label="Scrobbles over time" style={{ display: loading ? "none" : "block" }} />
+        <div className="echart-wrap" ref={elRef} role="img" aria-label="Scrobbles over time" style={{ display: rows?.length ? "block" : "none" }} />
         {loading && <ChartLoading />}
+        {rows && !rows.length && <div className="empty">No plays in this timeframe</div>}
       </div>
     </section>
   );
@@ -305,7 +314,8 @@ function ArtistTrajectory({ active, refreshVersion = 0, win = "" }) {
   useEffect(() => { __trajectoryState.slots = slots; }, [slots]);
 
   useEffect(() => {
-    if (!active || !chart.current || !raw || !selected) return;
+    if (!active || !chart.current) return;
+    if (!raw || !selected) { chart.current.clear(); return; }
     chart.current.resize();
     const c = themeVars();
     const palette = artistPalette();
@@ -459,7 +469,8 @@ function TrajectoryPage({ active, refreshVersion = 0, win = "" }) {
 function ListeningMap({ active, refreshVersion = 0, knownYears = null, win = "" }) {
   const calRef  = useRef(null);
   const hwRef   = useRef(null);
-  const calChart = useEChart(calRef);
+  const [calWidth, setCalWidth] = useState(0);
+  const calChart = useEChart(calRef, setCalWidth);
   const hwChart  = useEChart(hwRef);
   const [years, setYears] = useState([]);
   const [picked, setYear] = useState(null);
@@ -485,7 +496,7 @@ function ListeningMap({ active, refreshVersion = 0, knownYears = null, win = "" 
         // and the effect re-runs with that filter.
         if (year == null) {
           if (data.years && data.years.length) { setYears(data.years); setYear(data.years[data.years.length - 1]); }
-          else setLoading(false);
+          else { setMapData(null); setLoading(false); }
           return;
         }
         // Every response carries the year list, so a year a sync just added
@@ -495,82 +506,85 @@ function ListeningMap({ active, refreshVersion = 0, knownYears = null, win = "" 
           setYears(data.years);
           if (!data.years.includes(year)) { setYear(data.years[data.years.length - 1]); return; }
         }
-        setLoading(false);
         setMapData({ year, data });
+        setLoading(false);
       })
-      .catch(() => { if (!stale) setLoading(false); });
+      .catch(() => { if (!stale) { setMapData(null); setLoading(false); } });
     return () => { stale = true; };
   }, [active, year, refreshVersion, win]);
 
   useEffect(() => {
-    if (!active || !mapData) return;
+    if (!active || loading || !calChart.current || !calRef.current) return;
+    if (!mapData?.data.calendar?.length) { calChart.current.clear(); return; }
     const { year, data } = mapData;
     const c = themeVars();
-    const colorScale = ["#191527", "#4c2f95", "#7c4ddb", c.accent];
     // The calendar starts brighter: its floor is "1 play", which must stand out from an empty day.
     const calScale = ["#3b2a72", "#5a3bb5", "#7c4ddb", c.accent];
 
-    // Calendar heatmap — one large, legible year. On a phone 53 week-columns
-    // leave ~5px per day, so narrow cards turn the year on its side: 7 day
-    // columns, weeks running down, square cells (#145).
-    if (calChart.current && calRef.current) {
-      const max = data.calendar.length ? Math.max(...data.calendar.map((d) => d[1])) : 1;
-      const width = calRef.current.clientWidth || 600;
-      const vertical = width < 560;
-      const cell = vertical ? Math.min(44, Math.floor((width - 44 - 8) / 7)) : Math.max(8, Math.floor((width - 42 - 18) / 53));
-      const gap = cell >= 24 ? 3 : cell >= 12 ? 2 : 1;
-      const top = vertical ? 44 : 30, legend = 46; // vertical: day labels sit above the grid and clip at the canvas edge below ~40
-      const el = calRef.current;
-      if (el.style) el.style.height = (vertical ? top + 54 * cell : top + 7 * cell) + legend + "px"; // test-renderer refs have no style
-      calChart.current.resize();
-      calChart.current.setOption({
-        backgroundColor: "transparent",
-        tooltip: { formatter: (p) => `${p.data[0]} — ${p.data[1]} plays`, backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text } },
-        // min 1, not 0: a 1-play day has to read differently from an empty one,
-        // and empty days are not in the series (they take the calendar's colour).
-        visualMap: { min: 1, max: Math.max(max, 2), type: "continuous", orient: "horizontal", left: "center", bottom: 4,
-          itemWidth: 12, itemHeight: 140, text: [`${max} plays`, "1"], textGap: 8,
-          inRange: { color: calScale }, textStyle: { color: c.muted, fontSize: 11 } },
-        calendar: [{
-          top, left: vertical ? 44 : 42, right: vertical ? 8 : 18, range: String(year),
-          orient: vertical ? "vertical" : "horizontal",
-          cellSize: [cell, cell],
-          itemStyle: { color: "#14141b", borderWidth: gap, borderColor: c.panel, borderRadius: 3 },
-          splitLine: { show: false },
-          yearLabel: { show: false },
-          dayLabel: { color: c.muted, fontSize: 10, firstDay: 1, nameMap: ["Su","Mo","Tu","We","Th","Fr","Sa"] },
-          monthLabel: { color: c.text2, fontSize: 11, fontWeight: 600, ...(vertical ? { position: "start", margin: 6 } : {}) },
-        }],
-        series: [{ type: "heatmap", coordinateSystem: "calendar", data: data.calendar,
-          itemStyle: { borderRadius: 3, borderWidth: gap, borderColor: c.panel } }],
-      }, true);
-    }
+    // Run weeks down the screen when 53 columns would make cells too small.
+    const max = Math.max(...data.calendar.map((d) => d[1]));
+    const width = calRef.current.clientWidth || calWidth || 600;
+    const vertical = width < 560;
+    const cell = vertical ? Math.max(1, Math.min(44, Math.floor((width - 44 - 8) / 7))) : Math.floor((width - 42 - 18) / 53);
+    const gap = cell >= 24 ? 3 : cell >= 12 ? 2 : 1;
+    const top = vertical ? 44 : 30, legend = 46; // Room for day labels and the legend, in px.
+    const el = calRef.current;
+    el.style.height = (vertical ? top + 54 * cell : top + 7 * cell) + legend + "px";
+    calChart.current.resize();
+    calChart.current.setOption({
+      backgroundColor: "transparent",
+      tooltip: { formatter: (p) => `${p.data[0]} — ${p.data[1]} plays`, backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text } },
+      // min 1, not 0: a 1-play day has to read differently from an empty one,
+      // and empty days are not in the series (they take the calendar's colour).
+      visualMap: { min: 1, max: Math.max(max, 2), type: "continuous", orient: "horizontal", left: "center", bottom: 4,
+        itemWidth: 12, itemHeight: 140, text: [`${max} plays`, "1"], textGap: 8,
+        inRange: { color: calScale }, textStyle: { color: c.muted, fontSize: 11 } },
+      calendar: [{
+        top, left: vertical ? 44 : 42, right: vertical ? 8 : 18, range: String(year),
+        orient: vertical ? "vertical" : "horizontal",
+        cellSize: [cell, cell],
+        itemStyle: { color: "#14141b", borderWidth: gap, borderColor: c.panel, borderRadius: 3 },
+        splitLine: { show: false },
+        yearLabel: { show: false },
+        dayLabel: { color: c.muted, fontSize: 10, firstDay: 1, nameMap: ["Su","Mo","Tu","We","Th","Fr","Sa"] },
+        monthLabel: { color: c.text2, fontSize: 11, fontWeight: 600, ...(vertical ? { position: "start", margin: 6 } : {}) },
+      }],
+      series: [{ type: "heatmap", coordinateSystem: "calendar", data: data.calendar,
+        itemStyle: { borderRadius: 3, borderWidth: gap, borderColor: c.panel } }],
+    }, true);
+  }, [active, loading, mapData, calWidth, calChart.current]);
 
-    // Hour × weekday heatmap (full history — denser = cleaner pattern)
-    if (hwChart.current && data?.hour_weekday?.length) {
-      hwChart.current.resize();
-      const days  = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
-      const hours = Array.from({ length: 24 }, (_, i) => `${i}:00`);
-      const max   = Math.max(...data.hour_weekday.map((d) => d[2]));
-      hwChart.current.setOption({
-        backgroundColor: "transparent",
-        tooltip: {
-          formatter: (p) => { const [dow,h,n] = p.data; return `${days[dow]} ${hours[h]}: ${n} plays`; },
-          backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text },
-        },
-        grid: { top: 12, bottom: 40, left: 48, right: 12 },
-        xAxis: { type: "category", data: days, axisLabel: { color: c.muted },
-          axisLine: { lineStyle: { color: c.line } }, splitArea: { show: true } },
-        yAxis: { type: "category", data: hours, axisLabel: { color: c.muted, fontSize: 9 },
-          axisLine: { lineStyle: { color: c.line } }, splitArea: { show: true } },
-        visualMap: { min: 0, max, calculable: true, orient: "horizontal", left: "center", bottom: 0,
-          inRange: { color: colorScale }, textStyle: { color: c.muted } },
-        series: [{ type: "heatmap", data: data.hour_weekday.map(([h, dow, n]) => [dow, h, n]),
-          itemStyle: { borderRadius: 2 },
-          label: { show: false }, emphasis: { itemStyle: { shadowBlur: 8, shadowColor: "rgba(0,0,0,.5)" } } }],
-      }, true);
-    }
-  }, [active, mapData, calChart.current, hwChart.current]);
+  useEffect(() => {
+    if (!active || loading || !hwChart.current) return;
+    const cells = mapData?.data.hour_weekday;
+    if (!cells?.length) { hwChart.current.clear(); return; }
+    const c = themeVars();
+    const colorScale = ["#191527", "#4c2f95", "#7c4ddb", c.accent];
+    hwChart.current.resize();
+    const days  = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+    const hours = Array.from({ length: 24 }, (_, i) => `${i}:00`);
+    const max   = Math.max(...cells.map((d) => d[2]));
+    hwChart.current.setOption({
+      backgroundColor: "transparent",
+      tooltip: {
+        formatter: (p) => { const [dow,h,n] = p.data; return `${days[dow]} ${hours[h]}: ${n} plays`; },
+        backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text },
+      },
+      grid: { top: 12, bottom: 40, left: 48, right: 12 },
+      xAxis: { type: "category", data: days, axisLabel: { color: c.muted },
+        axisLine: { lineStyle: { color: c.line } }, splitArea: { show: true } },
+      yAxis: { type: "category", data: hours, axisLabel: { color: c.muted, fontSize: 9 },
+        axisLine: { lineStyle: { color: c.line } }, splitArea: { show: true } },
+      visualMap: { min: 0, max, calculable: true, orient: "horizontal", left: "center", bottom: 0,
+        inRange: { color: colorScale }, textStyle: { color: c.muted } },
+      series: [{ type: "heatmap", data: cells.map(([h, dow, n]) => [dow, h, n]),
+        itemStyle: { borderRadius: 2 },
+        label: { show: false }, emphasis: { itemStyle: { shadowBlur: 8, shadowColor: "rgba(0,0,0,.5)" } } }],
+    }, true);
+  }, [active, loading, mapData, hwChart.current]);
+
+  const hasDays = !!mapData?.data.calendar?.length;
+  const hasHours = !!mapData?.data.hour_weekday?.length;
 
   return (
     <section className="block">
@@ -590,12 +604,14 @@ function ListeningMap({ active, refreshVersion = 0, knownYears = null, win = "" 
             </div>
           </div>
           {loading && <ChartLoading height={220} />}
-          <div ref={calRef} className="echart-wrap cal" role="img" aria-label={`Plays per day${year ? " in " + year : ""}`} style={{ display: loading ? "none" : "block" }} />
+          {!loading && !hasDays && <div className="empty">No days with plays</div>}
+          <div ref={calRef} className="echart-wrap cal" role="img" aria-label={`Plays per day${year ? " in " + year : ""}`} style={{ display: loading || !hasDays ? "none" : "block" }} />
         </div>
         <div className="card">
-          <div className="card-head norule"><h3 className="card-title">Hour × weekday</h3><span className="card-meta">play density · all time</span></div>
+          <div className="card-head norule"><h3 className="card-title">Hour × weekday</h3><span className="card-meta">play density{win ? "" : " · all time"}</span></div>
           {loading && <ChartLoading height={320} />}
-          <div ref={hwRef} role="img" aria-label="Play density by hour and weekday, all time" style={{ width: "100%", height: 360, display: loading ? "none" : "block" }} />
+          {!loading && !hasHours && <div className="empty">No plays by hour and weekday</div>}
+          <div ref={hwRef} role="img" aria-label="Play density by hour and weekday" style={{ width: "100%", height: 360, display: loading || !hasHours ? "none" : "block" }} />
         </div>
       </div>
     </section>
@@ -619,6 +635,12 @@ const AF_FEATURES = {
 
 /* Outlives a page switch, like __trajectoryState. */
 const __afState = { x: "energy", y: "valence" };
+const AF_HISTS = [
+  { key: "energy",       label: "Energy",      color: "#e040fb" },
+  { key: "valence",      label: "Valence",     color: "#40c4ff" },
+  { key: "danceability", label: "Danceability",color: "#69f0ae" },
+  { key: "acousticness", label: "Acousticness",color: "#ffab40" },
+];
 
 function AudioFeaturesChart({ active, refreshVersion = 0, win = "" }) {
   const scRef   = useRef(null);
@@ -631,14 +653,13 @@ function AudioFeaturesChart({ active, refreshVersion = 0, win = "" }) {
   useEffect(() => { __afState.x = xKey; __afState.y = yKey; });
   const fx = AF_FEATURES[xKey], fy = AF_FEATURES[yKey];
 
-  const HISTS = [
-    { key: "energy",       label: "Energy",      color: "#e040fb" },
-    { key: "valence",      label: "Valence",     color: "#40c4ff" },
-    { key: "danceability", label: "Danceability",color: "#69f0ae" },
-    { key: "acousticness", label: "Acousticness",color: "#ffab40" },
-  ];
-
   const [afData, setAfData] = useState(null);
+  const points = useMemo(
+    () => (afData?.scatter || []).filter((d) => d[xKey] != null && d[yKey] != null),
+    [afData, xKey, yKey],
+  );
+  const histograms = afData?.histograms;
+  const feats = useMemo(() => AF_HISTS.filter(({ key }) => histograms?.[key]?.length), [histograms]);
 
   useEffect(() => {
     if (!active) return;
@@ -648,22 +669,21 @@ function AudioFeaturesChart({ active, refreshVersion = 0, win = "" }) {
       .then((r) => r.ok ? r.json() : Promise.reject(r.statusText))
       .then((d) => {
         if (stale) return;
-        setLoading(false);
         setAfData(d);
+        setLoading(false);
       })
-      .catch(() => { if (!stale) setLoading(false); });
+      .catch(() => { if (!stale) { setAfData(null); setLoading(false); } });
     return () => { stale = true; };
   }, [active, refreshVersion, win]);
 
   useEffect(() => {
-    if (!active || !afData) return;
-    const { scatter, histograms } = afData;
+    if (!active || loading) return;
     const c = themeVars();
 
-    if (scChart.current) {
-      // A row omits the features it lacks, so it plots only pairs it has both of.
-      const pts = (scatter || []).filter((d) => d[xKey] != null && d[yKey] != null);
-      const maxP = pts.length ? Math.max(...pts.map((d) => d.play_count || 1)) : 1;
+    if (scChart.current && !points.length) scChart.current.clear();
+    if (scChart.current && points.length) {
+      scChart.current.resize();
+      const maxP = Math.max(...points.map((d) => d.play_count || 1));
       const axis = (f) => ({
         name: f.unit ? `${f.label} (${f.unit})` : f.label, nameLocation: "middle",
         type: "value", ...(f.bounded ? { min: 0, max: 1 } : { scale: true }),
@@ -682,7 +702,7 @@ function AudioFeaturesChart({ active, refreshVersion = 0, win = "" }) {
         yAxis: { ...axis(fy), nameGap: 42, nameRotate: 90 },
         series: [{
           type: "scatter",
-          data: pts.map((d) => ({
+          data: points.map((d) => ({
             value: [d[xKey], d[yKey], d.play_count],
             name: `${d.artist} — ${d.track}`,
             symbolSize: Math.max(4, Math.sqrt((d.play_count || 1) / maxP) * 18),
@@ -693,9 +713,9 @@ function AudioFeaturesChart({ active, refreshVersion = 0, win = "" }) {
       }, true);
     }
 
-    if (histChart.current && histograms) {
-      const feats = HISTS.filter((f) => histograms[f.key]?.length);
-      if (!feats.length) return;
+    if (histChart.current && !feats.length) histChart.current.clear();
+    if (histChart.current && feats.length) {
+      histChart.current.resize();
       const cols  = feats.length;
       const gridW = Math.floor(100 / cols);
       histChart.current.setOption({
@@ -722,9 +742,9 @@ function AudioFeaturesChart({ active, refreshVersion = 0, win = "" }) {
           data: histograms[f.key].map((b) => b.count),
           itemStyle: { color: f.color, opacity: 0.85, borderRadius: [2, 2, 0, 0] },
         })),
-      });
+      }, true);
     }
-  }, [active, afData, xKey, yKey, scChart.current, histChart.current]);
+  }, [active, loading, points, fx, fy, feats, histograms, scChart.current, histChart.current]);
 
   return (
     <section className="block">
@@ -748,12 +768,14 @@ function AudioFeaturesChart({ active, refreshVersion = 0, win = "" }) {
           </div>
           <p style={cardDesc}>Each bubble is a track, placed by the two features you pick — bigger bubbles are the ones you play most. Tracks missing either feature are left out.</p>
           {loading && <ChartLoading />}
-          <div ref={scRef} className="echart-wrap" role="img" aria-label={`Tracks plotted by ${fx.label.toLowerCase()} against ${fy.label.toLowerCase()}`} style={{ display: loading ? "none" : "block" }} />
+          {!loading && !points.length && <div className="empty">No tracks with both features</div>}
+          <div ref={scRef} className="echart-wrap" role="img" aria-label={`Tracks plotted by ${fx.label.toLowerCase()} against ${fy.label.toLowerCase()}`} style={{ display: loading || !points.length ? "none" : "block" }} />
         </div>
         <div className="card">
           <div className="card-head norule"><h3 className="card-title">Feature distributions</h3><span className="card-meta">tracks per bin</span></div>
           {loading && <ChartLoading height={240} />}
-          <div ref={histRef} role="img" aria-label="Distribution of tracks across each audio feature" style={{ width: "100%", height: 240, display: loading ? "none" : "block" }} />
+          {!loading && !feats.length && <div className="empty">No features in this timeframe</div>}
+          <div ref={histRef} role="img" aria-label="Distribution of tracks across each audio feature" style={{ width: "100%", height: 240, display: loading || !feats.length ? "none" : "block" }} />
         </div>
       </div>
     </section>
@@ -779,7 +801,8 @@ function SaturationChart({ active, refreshVersion = 0 }) {
   }, [active, refreshVersion]);
 
   useEffect(() => {
-    if (!active || !chart.current || !data || !data.length) return;
+    if (!active || !chart.current) return;
+    if (!data?.length) { chart.current.clear(); return; }
     const render = () => {
       if (!chart.current) return;
       chart.current.resize();
@@ -832,69 +855,47 @@ function _albumHue(s) {
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
   return h % 360;
 }
-// Ranked by total plays; spread (how evenly plays cover the tracks) is reported, not mixed in.
-// In-browser from the loaded `tracks` (no /api/albums round-trip); mirrors
-// app/metrics.py::albums.
-function computeAlbums(tracks, { top = 60, minTracks = 3 } = {}) {
-  if (!tracks || !tracks.length) return [];
-  const byAlbum = new Map();
-  for (const t of tracks) {
-    const album = (t.album || "").trim();
-    if (!album) continue;
-    const key = (t.artist || "").toLowerCase() + "\x00" + album.toLowerCase();
-    let rec = byAlbum.get(key);
-    if (!rec) { rec = { plays: [], total: 0, artist: t.artist, album, years: new Set(), art: null }; byAlbum.set(key, rec); }
-    if (!rec.art && t.art) rec.art = t.art;
-    const p = t.play || 0;
-    rec.plays.push(p);
-    rec.total += p;
-    if (t.release_year) rec.years.add(t.release_year);
-  }
-  const out = [];
-  for (const rec of byAlbum.values()) {
-    const n = rec.plays.length;
-    if (n < minTracks || !rec.total) continue;
-    let spread = 0;
-    if (rec.total > 0 && n > 1) {
-      // normalized play-count entropy: 1 = perfectly even, →0 = one track dominates
-      let entropy = 0;
-      for (const p of rec.plays) { if (p > 0) { const s = p / rec.total; entropy -= s * Math.log(s); } }
-      spread = Math.round((entropy / Math.log(n)) * 1000) / 1000;
-    }
-    out.push({
-      album: rec.album, artist: rec.artist, track_count: n, plays: rec.total,
-      spread, year: rec.years.size ? Math.min(...rec.years) : null, art: rec.art,
-    });
-  }
-  out.sort((a, b) => b.plays - a.plays);
-  return out.slice(0, top);
-}
-// One description per sort, swapped with the chip (#141). Spread is entropy over
-// the album's tracks in your library, not over its full tracklist (none is stored).
 const ALBUM_SORT_DESC = {
-  plays: <><b>Plays</b> totals every scrobble across the album's tracks. Your most-listened records come first.</>,
-  spread: <><b>Spread</b> is how evenly your plays fall across the tracks you've played from the album. 100% means they share the plays equally; a low score means one or two tracks carried it.</>,
-  tracks: <><b>Tracks</b> counts the different songs you've played from the album. A high count is a record you explored, not just its singles.</>,
+  plays: <><b>Plays</b>: total scrobbles.</>,
+  spread: <><b>Spread</b>: how evenly plays cover the album's tracks. 100% = even.</>,
+  tracks: <><b>Tracks</b>: the album's songs in your library.</>,
 };
 
-// Cover when the pipeline found one (artwork_url, #130); the lettered gradient
-// otherwise, and again if the image fails to load.
-function AlbumArt({ album, src }) {
+function AlbumArt({ album, src, size = 44 }) {
+  return <AlbumCover key={src} album={album} src={src} size={size} />;
+}
+
+function AlbumCover({ album, src, size }) {
   const [failed, setFailed] = useState(false);
   const hue = _albumHue(album || "");
   const fallback = { background: `linear-gradient(135deg, hsl(${hue} 52% 44%), hsl(${(hue + 42) % 360} 50% 28%))` };
   return (
-    <span className="album-art" style={fallback}>
+    <span className="album-art" style={{ ...fallback, width: size, height: size }} aria-hidden="true">
       {src && !failed
-        ? <img src={src} alt="" loading="lazy" decoding="async" width="44" height="44" onError={() => setFailed(true)} />
+        ? <img src={src} alt="" loading="lazy" decoding="async" width={size} height={size} referrerPolicy="no-referrer" onError={() => setFailed(true)} />
         : (album || "?").charAt(0).toUpperCase()}
     </span>
   );
 }
 
-function AlbumsPage({ active, tracks, onOpen }) {
+function AlbumsPage({ active, tracks, playOf, win = "", refreshVersion = 0, live, onOpen }) {
   const [sort, setSort] = useState("plays");
-  const data = useMemo(() => computeAlbums(tracks), [tracks]);
+  const [metadata, setMetadata] = useState(null);
+  const data = useMemo(() => computeAlbums(tracks, { top: 60, minTracks: 3, playOf, windowed: !!win }), [tracks, playOf, win]);
+
+  useEffect(() => {
+    setMetadata(null);
+    if (!active || !live) return;
+    let stale = false;
+    fetch(withQuery("/api/albums", winQ(win)))
+      .then((r) => r.ok ? r.json() : null)
+      .then((rows) => {
+        if (stale || !Array.isArray(rows)) return;
+        setMetadata(new Map(rows.map((row) => [albumId(row.artist, row.album), row])));
+      })
+      .catch(() => {});
+    return () => { stale = true; };
+  }, [active, live, win, refreshVersion]);
 
   const rows = useMemo(() => {
     const a = [...data];
@@ -903,7 +904,7 @@ function AlbumsPage({ active, tracks, onOpen }) {
     else a.sort((x, y) => y.plays - x.plays);
     return a;
   }, [data, sort]);
-  const maxPlays = rows.length ? Math.max(...rows.map((r) => r.plays)) : 1;
+  const maxPlays = Math.max(1, ...rows.map((r) => r.plays));
 
   return (
     <section className="block">
@@ -923,28 +924,34 @@ function AlbumsPage({ active, tracks, onOpen }) {
         {
           rows.length ? (
             <div className="album-list">
-              {rows.map((a, i) => (
-                <div className={"album-row" + (onOpen ? " clickable" : "")} key={a.artist + "|" + a.album}
-                     {...(onOpen ? pressable(() => onOpen({ kind: "album", id: albumId(a.artist, a.album), title: a.album, artist: a.artist }), { label: "Open history for " + a.album }) : {})}>
-                  <span className="album-rank num">{i + 1}</span>
-                  <AlbumArt album={a.album} src={a.art} />
-                  <div className="album-meta">
-                    <div className="album-name" title={a.album}>{a.album}</div>
-                    <div className="album-artist">{a.artist}{a.year ? ` · ${a.year}` : ""} · {a.track_count} tracks</div>
+              {rows.map((a, i) => {
+                const key = albumId(a.artist, a.album);
+                const row = live ? metadata?.get(key) : null;
+                const id = row?.id || key;
+                const artwork = row?.artwork_url || a.art;
+                return (
+                  <div className={"album-row" + (onOpen ? " clickable" : "")} key={key}
+                       {...(onOpen ? pressable(() => onOpen({ kind: "album", id, title: a.album, artist: a.artist, artwork }), { label: "Open history for " + a.album }) : {})}>
+                    <span className="album-rank num">{i + 1}</span>
+                    <AlbumArt album={a.album} src={artwork} />
+                    <div className="album-meta">
+                      <div className="album-name" title={a.album}>{a.album}</div>
+                      <div className="album-artist">{a.artist}{a.year ? ` · ${a.year}` : ""} · {a.track_count} tracks</div>
+                    </div>
+                    <div className="album-spread" title={`Spread ${Math.round(a.spread * 100)}%: how evenly your plays fall across its tracks`}>
+                      <div className="album-spread-track"><div className="album-spread-fill" style={{ width: (a.spread * 100) + "%" }}></div></div>
+                      <span className="album-spread-val num">{Math.round(a.spread * 100)}%</span>
+                    </div>
+                    <div className="album-plays">
+                      <div className="mini"><span style={{ width: (a.plays / maxPlays * 100) + "%" }}></span></div>
+                      <span className="pc num">{a.plays}</span>
+                    </div>
                   </div>
-                  <div className="album-spread" title={`Spread ${Math.round(a.spread * 100)}%: how evenly your plays fall across its tracks`}>
-                    <div className="album-spread-track"><div className="album-spread-fill" style={{ width: (a.spread * 100) + "%" }}></div></div>
-                    <span className="album-spread-val num">{Math.round(a.spread * 100)}%</span>
-                  </div>
-                  <div className="album-plays">
-                    <div className="mini"><span style={{ width: (a.plays / maxPlays * 100) + "%" }}></span></div>
-                    <span className="pc num">{a.plays}</span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
-            <div className="empty"><div className="big">No albums yet</div><div>Load your library to see album rankings.</div></div>
+            <div className="empty">{win ? "No albums played in this timeframe" : "No albums yet"}</div>
           )
         }
       </div>
@@ -975,18 +982,19 @@ function TagConstellation({ active, refreshVersion = 0, win = "" }) {
       .then((r) => r.ok ? r.json() : Promise.reject(r.statusText))
       .then((g) => {
         if (stale) return;
-        setLoading(false);
         setGraph(g);
+        setLoading(false);
       })
-      .catch(() => { if (!stale) setLoading(false); });
+      .catch(() => { if (!stale) { setGraph(null); setLoading(false); } });
     return () => { stale = true; };
   }, [active, field, refreshVersion, win]);
 
   // Layout is keyed on the instance as well as the data, so a graph that
   // arrived before ECharts finished loading is drawn once it does (#113).
   useEffect(() => {
-    if (!active || !graph || !graph.nodes?.length || !chart.current) return;
-    const { nodes, edges } = graph;
+    if (!active || !chart.current) return;
+    if (!graph?.nodes?.length) { chart.current.clear(); return; }
+    const { nodes, edges = [] } = graph;
     let fitTimer = null;
     let onWinResize = null;
     let rafA = 0, rafB = 0;
@@ -1133,8 +1141,9 @@ function TagConstellation({ active, refreshVersion = 0, win = "" }) {
           </div>
         </div>
         <p style={cardDesc}>Each node is a tag, sized by how many tracks carry it; links connect tags that share tracks. Drag nodes to untangle, scroll to zoom.</p>
-        <div className="echart-wrap tall" ref={elRef} style={{ display: loading ? "none" : "block" }} />
+        <div className="echart-wrap tall" ref={elRef} style={{ display: loading || !graph?.nodes?.length ? "none" : "block" }} />
         {loading && <ChartLoading height={560} />}
+        {!loading && !graph?.nodes?.length && <div className="empty">No connected tags in this timeframe</div>}
       </div>
     </section>
   );
@@ -1364,8 +1373,14 @@ const SEASON_TABS = [["winter", "Winter"], ["spring", "Spring"], ["summer", "Sum
 const __seasonalCache = { ver: -1, data: {} };
 
 function _seasonFromHash() {
-  const sub = (location.hash || "").split("/")[1];
+  const [page, sub] = (location.hash || "").split("/");
+  if (page !== "#seasonal") return null;
   return SEASON_TABS.some(([k]) => k === sub) ? sub : null;
+}
+
+function defaultSeason() {
+  const date = ANCHOR.date instanceof Date ? ANCHOR.date : new Date();
+  return SEASON_BY_MONTH[date.getUTCMonth() + 1];
 }
 function _pctDiff(a, b) {
   if (!b) return null;
@@ -1377,7 +1392,12 @@ function SeasonHabitCharts({ data, color, active }) {
   const hRef = useRef(null), dRef = useRef(null);
   const hChart = useEChart(hRef), dChart = useEChart(dRef);
   useEffect(() => {
-    if (!active || !data) return;
+    if (!active) return;
+    if (!data) {
+      hChart.current?.clear();
+      dChart.current?.clear();
+      return;
+    }
     const c = themeVars();
     const tip = { trigger: "axis", backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text } };
     const axis = { axisLine: { lineStyle: { color: c.line } }, axisTick: { show: false }, axisLabel: { color: c.muted, fontSize: 10 } };
@@ -1429,7 +1449,8 @@ function SeasonYears({ years, color, active }) {
   const ref = useRef(null);
   const chart = useEChart(ref);
   useEffect(() => {
-    if (!active || !chart.current || !years || !years.length) return;
+    if (!active || !chart.current) return;
+    if (!years?.length) { chart.current.clear(); return; }
     const c = themeVars();
     chart.current.resize();
     chart.current.setOption({
@@ -1449,21 +1470,39 @@ function SeasonYears({ years, color, active }) {
 const SEASON_MIN_LIFT = 1.1;
 
 function SeasonalPage({ active, refreshVersion = 0, onOpen }) {
-  const [season, setSeason] = useState(() => _seasonFromHash() || SEASON_BY_MONTH[(ANCHOR.date instanceof Date ? ANCHOR.date : new Date()).getUTCMonth() + 1]);
-  const [data, setData] = useState(null);
-  const [error, setError] = useState(null);
+  const [season, setSeason] = useState(() => _seasonFromHash() || defaultSeason());
+  const [response, setResponse] = useState(null);
+  const current = response?.season === season && response?.version === refreshVersion ? response : null;
+  const { data, error } = current || {};
 
   useEffect(() => {
     if (!active) return;
+    const syncSeason = () => setSeason(_seasonFromHash() || defaultSeason());
+    syncSeason();
+    window.addEventListener("popstate", syncSeason);
+    window.addEventListener("hashchange", syncSeason);
+    return () => {
+      window.removeEventListener("popstate", syncSeason);
+      window.removeEventListener("hashchange", syncSeason);
+    };
+  }, [active]);
+
+  useEffect(() => {
     if (__seasonalCache.ver !== refreshVersion) { __seasonalCache.ver = refreshVersion; __seasonalCache.data = {}; }
+    if (!active) return;
+    const save = (result) => setResponse({ season, version: refreshVersion, ...result });
     const cached = __seasonalCache.data[season];
-    if (cached) { setData(cached); setError(null); return; }
-    setData(null); setError(null);
+    if (cached) { save({ data: cached }); return; }
+    setResponse(null);
     let stale = false;
     fetch(`/api/seasonal?season=${season}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(r.statusText)))
-      .then((d) => { __seasonalCache.data[season] = d; if (!stale) setData(d); })
-      .catch((e) => { if (!stale) setError(String(e)); });
+      .then((d) => {
+        if (stale || __seasonalCache.ver !== refreshVersion) return;
+        __seasonalCache.data[season] = d;
+        save({ data: d });
+      })
+      .catch((e) => { if (!stale) save({ error: String(e) }); });
     return () => { stale = true; };
   }, [active, season, refreshVersion]);
 
@@ -1478,7 +1517,9 @@ function SeasonalPage({ active, refreshVersion = 0, onOpen }) {
   else if (!data.total) body = <div className="empty"><div className="big">No {name.toLowerCase()} plays yet</div><div>Nothing in your history falls in this season.</div></div>;
   else {
     const vs = _pctDiff(data.plays_per_day, data.baseline_plays_per_day);
-    const tmax = data.top_tracks.length ? data.top_tracks[0].plays : 1;
+    const tmax = data.top_tracks[0]?.plays || 1;
+    const albums = data.top_albums || [];
+    const amax = albums[0]?.plays || 1;
     body = (
       <>
         <p className="season-hero">
@@ -1521,7 +1562,7 @@ function SeasonalPage({ active, refreshVersion = 0, onOpen }) {
         <section className="block">
           <div className="grid g-2">
             <div className="card">
-              <div className="card-head norule"><h3 className="card-title">Most played</h3><span className="card-meta">top {data.top_tracks.length}</span></div>
+              <div className="card-head norule"><h3 className="card-title">Most played tracks</h3><span className="card-meta">top {data.top_tracks.length}</span></div>
               <div className="tracklist">
                 {data.top_tracks.map((t, i) => (
                   <div className={"trk" + (onOpen && t.id ? " clickable" : "")} key={t.id || t.artist + t.track}
@@ -1533,7 +1574,22 @@ function SeasonalPage({ active, refreshVersion = 0, onOpen }) {
                 ))}
               </div>
             </div>
-            <div className="card">
+            {albums.length > 0 && (
+              <div className="card">
+                <div className="card-head norule"><h3 className="card-title">Most played albums</h3><span className="card-meta">top {albums.length}</span></div>
+                <div className="tracklist">
+                  {albums.map((a) => (
+                    <div className={"trk season-album" + (onOpen && a.id ? " clickable" : "")} key={a.id || albumId(a.artist, a.album)}
+                         {...(onOpen && a.id ? pressable(() => onOpen({ kind: "album", id: a.id, title: a.album, artist: a.artist, artwork: a.artwork_url }), { label: "Open history for " + a.album }) : {})}>
+                      <AlbumArt album={a.album} src={a.artwork_url} size={34} />
+                      <div className="album-meta"><div className="trk-name">{a.album}</div><div className="trk-artist">{a.artist}</div></div>
+                      <div className="trk-plays"><div className="mini"><span style={{ width: (a.plays / amax) * 100 + "%" }} /></div><span className="pc num">{a.plays}</span></div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className={"card" + (albums.length ? " season-staples" : "")}>
               <div className="card-head norule"><h3 className="card-title">{name} staples</h3><span className="card-meta">3+ {name.toLowerCase()}s</span></div>
               {data.staples.length ? (
                 <div className="tracklist">
@@ -1550,7 +1606,7 @@ function SeasonalPage({ active, refreshVersion = 0, onOpen }) {
             </div>
           </div>
         </section>
-        <p className="season-foot">Winter runs December to February and belongs to the year it ends in. Hours and days are in UTC for now (#115).</p>
+        <p className="season-foot">Winter = Dec–Feb, counted in the year it ends. Times in UTC.</p>
       </>
     );
   }
