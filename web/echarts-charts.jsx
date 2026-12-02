@@ -861,6 +861,12 @@ const ALBUM_SORT_DESC = {
   tracks: <><b>Tracks</b>: the album's songs in your library.</>,
 };
 
+/* Server-side cover lookup for rows with no artwork_url; 404s to the gradient tile. */
+function artSrc(artist, track) {
+  if (!artist) return null;
+  return "/api/art?artist=" + encodeURIComponent(artist) + (track ? "&track=" + encodeURIComponent(track) : "");
+}
+
 function AlbumArt({ album, src, size = 44 }) {
   return <AlbumCover key={src} album={album} src={src} size={size} />;
 }
@@ -1257,7 +1263,7 @@ function ForgottenFavoritesPage({ active, refreshVersion = 0, onOpen }) {
                  {...(onOpen && item.id ? pressable(() => onOpen({ kind: "track", id: item.id, title: item.track, artist: item.artist,
                    artwork: item.artwork_url, recent: { start: item.recent_start, end: item.recent_end } }), { label: "Open history for " + item.track }) : {})}>
               <span className="ff-rank num">{i + 1}</span>
-              <AlbumArt album={item.track} src={item.artwork_url} size={42} />
+              <AlbumArt album={item.track} src={item.artwork_url || artSrc(item.artist, item.track)} size={42} />
               <div className="ff-info">
                 <div className="ff-track">{item.track}</div>
                 <div className="ff-artist">{item.artist}</div>
@@ -1339,6 +1345,75 @@ function ForgottenFavoritesPage({ active, refreshVersion = 0, onOpen }) {
   );
 }
 
+/* ── Discover page ── */
+function DiscoverPage({ active, refreshVersion = 0, win = "" }) {
+  const [response, setResponse] = useState(null);
+  const key = `${refreshVersion}|${win}`;
+  const current = response?.key === key ? response : null;
+
+  useEffect(() => {
+    if (!active || current) return;
+    let stale = false;
+    fetch(`/api/discover?top=30${winQ(win)}`)
+      .then((r) => r.ok ? r.json() : null)
+      .then((data) => { if (!stale) setResponse({ key, data }); })
+      .catch(() => { if (!stale) setResponse({ key, data: null }); });
+    return () => { stale = true; };
+  }, [active, current, key, win]);
+
+  if (!active) return null;
+
+  const data = current?.data;
+  const noKey = data?.error === "no_key";
+  return (
+    <div>
+      <div className="page-intro">
+        <h2 className="page-title">Discover</h2>
+      </div>
+      <section className="block grid g-2 discover-grid" aria-busy={!current}>
+        {[["artists", "Artists"], ["tracks", "Tracks"]].map(([type, label]) => {
+          const items = data?.[type] || [];
+          return (
+            <div className="card" key={type}>
+              <div className="card-head"><h3 className="card-title">{label}</h3></div>
+              {!current ? <ChartLoading height={200} /> : !data ? (
+                <div className="empty">Could not load</div>
+              ) : noKey || !items.length ? (
+                <div className="empty" title={noKey ? "Last.fm API key missing" : undefined}>None</div>
+              ) : (
+                <ol className="discover-list" role="list">
+                  {items.map((item, i) => {
+                    const name = item.track || item.artist;
+                    const because = item.because.join(", ");
+                    return (
+                      <li key={JSON.stringify([item.artist, item.track])}>
+                        <a className="discover-row" href={item.url} target="_blank" rel="noopener">
+                          <span className="album-rank num" aria-hidden="true">{i + 1}</span>
+                          <AlbumArt album={name} src={artSrc(item.artist, item.track)} size={36} />
+                          <div className="album-meta">
+                            <div className="album-name" title={name}>{name}</div>
+                            {item.track && <div className="album-artist" title={item.artist}>{item.artist}</div>}
+                            <div className="discover-score" title="Similarity score" role="meter" aria-label="Similarity score"
+                                 aria-valuemin={0} aria-valuemax={100} aria-valuenow={item.score}>
+                              <span style={{ width: `${item.score}%` }} />
+                            </div>
+                            {because && <div className="album-artist" title={because}>← {because}</div>}
+                          </div>
+                          <span className="discover-external" aria-hidden="true">↗</span>
+                        </a>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+            </div>
+          );
+        })}
+      </section>
+    </div>
+  );
+}
+
 /* ── Mainstream ── */
 const MAINSTREAM_BANDS = [
   ["deep", "Deep cuts", "<10k"],
@@ -1396,7 +1471,7 @@ function MainstreamTracks({ title, tracks, onOpen }) {
                         disabled={!onOpen} onClick={() => onOpen({ kind: "track", id, title: track, artist, album, artwork })}
                         aria-label={`Open history for ${track} by ${artist}, ${plays} plays, ${listeners.toLocaleString()} global listeners`}>
                   <span className="album-rank num" aria-hidden="true">{i + 1}</span>
-                  <AlbumArt album={album || track} src={artwork} size={36} />
+                  <AlbumArt album={album || track} src={artwork || artSrc(artist, track)} size={36} />
                   <span className="album-meta">
                     <span className="album-name" title={track}>{track}</span>
                     <span className="album-artist" title={artist}>{artist}</span>
@@ -1491,7 +1566,7 @@ function MainstreamPage({ active, refreshVersion = 0, win = "", onOpen }) {
 Object.assign(window, {
   TrajectoryPage, ListeningMap,
   AudioFeaturesChart, SaturationChart, TagConstellation, AlbumsPage,
-  ForgottenFavoritesPage, MainstreamPage,
+  ForgottenFavoritesPage, MainstreamPage, DiscoverPage,
 });
 
 /* ── Seasonal: one tab per season, each a full page of that season's habits (#144) ── */

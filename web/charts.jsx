@@ -100,6 +100,7 @@ function HBars({ items, max, activeKey, onPick, unit }) {
           title={`${it.key} — ${it.value.toLocaleString()} ${unit}`}
         >
           <span className="rank num">{i + 1}</span>
+          <AlbumArt album={it.key} src={it.art || artSrc(it.key)} size={30} />
           <div className="hbar-main">
             <div className="hbar-name">{it.key}</div>
             <div className="hbar-track"><div className="hbar-fill" style={{ width: (max ? (it.value / max) * 100 : 0) + "%" }}></div></div>
@@ -119,6 +120,7 @@ function TrackList({ items, max }) {
       {items.map((t, i) => (
         <div className="trk" key={t.i} data-flip-key={t.i}>
           <span className="trk-rank num">{i + 1}</span>
+          <AlbumArt album={t.album || t.track} src={t.art || artSrc(t.artist, t.track)} size={34} />
           <div style={{ minWidth: 0 }}>
             <div className="trk-name">{t.track}</div>
             <div className="trk-artist">{t.artist}</div>
