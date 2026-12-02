@@ -89,7 +89,7 @@ inputs/lastfm_export.json
   3a export_tunemymusic    → inputs/tunemymusic_upload.csv  LEGACY (optional)
   3b (manual — owner)      → inputs/exportify.csv           LEGACY (optional; no longer blocks a run)
   3c merge_exportify       → tracks_with_audio.jsonl        LEGACY (reads this run's B or A output)
-  4  enrich_metadata       → tracks_with_metadata.jsonl     ← Last.fm track.getInfo (tags + MBIDs)
+  4  enrich_metadata       → tracks_with_metadata.jsonl     ← Last.fm track.getInfo (tags + MBIDs); untagged → album, then artist tags (lastfm_tags_source)
   4b enrich_discogs        → tracks_with_discogs.jsonl      ← Discogs (styles, optional)
   4c derive_genres         → tracks_with_genres.jsonl       (no API — maps existing tags)
   4d enrich_genre_backfill → tracks_with_genre_backfill.jsonl ← artist-level, gap only

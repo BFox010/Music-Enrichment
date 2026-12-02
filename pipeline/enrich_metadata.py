@@ -36,6 +36,7 @@ from pipeline.config import (
 )
 from pipeline.enrich_apple_library import TRACKS_WITH_APPLE_PATH
 from pipeline.name_variations import lookup_variations
+from pipeline.normalize import normalize_track
 from pipeline.tag_filter import build_artist_block, filter_tags
 from pipeline.schema import atomic_open
 
@@ -219,6 +220,74 @@ def _lookup_with_variations(
     return merged, original_response, "original"
 
 
+# Lower tiers for a track whose getInfo carries no tags (#152). Not
+# track.getTopTags: sampled on getInfo's misses, it returned nothing new.
+# A lower tier is another entity's tags, so only its strong ones count (Last.fm
+# weights 0-100): an album's or artist's long tail is noise for one track.
+_TIER_MIN_WEIGHT = 10
+_TIER_MAX_TAGS = 10
+
+
+def _weighted_toptags(response: Any) -> list[str]:
+    """Names from an album/artist ``getTopTags`` response, strong ones only."""
+    if not isinstance(response, dict) or response.get("_error"):
+        return []
+    tags = (response.get("toptags") or {}).get("tag") or []
+    if isinstance(tags, dict):  # single-tag responses can come as dict
+        tags = [tags]
+    names = []
+    for t in tags:
+        if not isinstance(t, dict) or not t.get("name"):
+            continue
+        try:
+            weight = int(t.get("count") or 0)
+        except (TypeError, ValueError):
+            weight = 0
+        if weight >= _TIER_MIN_WEIGHT:
+            names.append(t["name"])
+    return names[:_TIER_MAX_TAGS]
+
+
+def _fallback_tags(
+    client: RateLimitedClient,
+    api_key: str,
+    track: dict,
+    artist_block: frozenset[str],
+) -> tuple[list[str], str | None]:
+    """``(tags, tier)`` from the album, else the artist; ``([], None)`` if neither.
+
+    The artist call shares Phase 4d's cache key and params, so each artist is
+    fetched once across both phases.
+    """
+    artist = track["artist"]
+    artist_norm = track["artist_normalized"]
+    album = (track.get("album") or "").strip()
+    if album:
+        album_norm = normalize_track(album)
+        params = {
+            "method": "album.getTopTags", "api_key": api_key,
+            "artist": artist, "album": album, "format": "json", "autocorrect": "1",
+        }
+        response = client.get(
+            LASTFM_API_ROOT, params, f"albumtags|{artist_norm}|{album_norm}",
+            classify=classify_lastfm,
+        )
+        # An album's own title is a common tag on it and says nothing about genre.
+        tags = [t for t in filter_tags(_weighted_toptags(response), artist_block)
+                if normalize_track(t) != album_norm]
+        if tags:
+            return tags, "album"
+    params = {
+        "method": "artist.getTopTags", "api_key": api_key,
+        "artist": artist, "format": "json", "autocorrect": "1",
+    }
+    response = client.get(
+        LASTFM_API_ROOT, params, f"artisttags|{artist_norm}", classify=classify_lastfm,
+    )
+    tags = filter_tags(_weighted_toptags(response), artist_block)
+    return (tags, "artist") if tags else ([], None)
+
+
 def enrich(
     input_path: Path | None = None,
     output_path: Path = TRACKS_WITH_METADATA_PATH,
@@ -287,6 +356,9 @@ def enrich(
         "no_match": 0,
         "errors": 0,
         "cache_entries": len(client.cache),
+        "tags_track": 0,
+        "tags_album": 0,
+        "tags_artist": 0,
     }
     variation_hits: dict[str, int] = {}
     t0 = time.monotonic()
@@ -300,13 +372,23 @@ def enrich(
                 client, api_key, track, artist_block
             )
 
-            if _is_actionable(fields):
+            transient = (isinstance(response, dict) and response.get("_error")
+                         and response["_error"] != "not_found")
+            # Before the fallback: "matched" means Last.fm knew the track.
+            actionable = _is_actionable(fields)
+            tier = "track" if fields["lastfm_tags"] else None
+            # Not on a transient error: a retry may still find the track's own tags.
+            if tier is None and not transient:
+                fields["lastfm_tags"], tier = _fallback_tags(
+                    client, api_key, track, artist_block
+                )
+
+            if actionable:
                 stats["matched"] += 1
                 if variation != "original":
                     stats["recovered_via_variation"] += 1
                     variation_hits[variation] = variation_hits.get(variation, 0) + 1
-            elif isinstance(response, dict) and response.get("_error") \
-                    and response["_error"] != "not_found":
+            elif transient:
                 stats["errors"] += 1
             else:
                 stats["no_match"] += 1
@@ -319,7 +401,15 @@ def enrich(
             lastfm_listeners = fields.pop("lastfm_listeners")
             lastfm_playcount = fields.pop("lastfm_playcount")
 
-            _apply_lastfm_fields(track, fields, _response_is_usable(response))
+            _apply_lastfm_fields(
+                track, fields, _response_is_usable(response) or tier is not None
+            )
+            # Tags kept from before (a transient error) keep their tier too.
+            if fields["lastfm_tags"]:
+                track["lastfm_tags_source"] = tier
+                stats[f"tags_{tier}"] += 1
+            elif not track.get("lastfm_tags"):
+                track["lastfm_tags_source"] = None
             if not track.get("duration_ms") and lastfm_duration_ms:
                 track["duration_ms"] = lastfm_duration_ms
             if lastfm_listeners is not None:
@@ -351,6 +441,11 @@ def enrich(
         stats["matched"], stats["total"],
         100 * stats["matched"] / stats["total"] if stats["total"] else 0,
         stats["no_match"], stats["errors"],
+    )
+    log.info(
+        "  tags: track %d, album %d, artist %d, none %d",
+        stats["tags_track"], stats["tags_album"], stats["tags_artist"],
+        stats["total"] - stats["tags_track"] - stats["tags_album"] - stats["tags_artist"],
     )
     log.info("  %s", client.cache_summary())
     if stats["recovered_via_variation"]:

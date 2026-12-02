@@ -26,7 +26,7 @@ DISPLAY_COLUMNS: list[str] = [
 MIN_TRACK_FIELDS: tuple[str, ...] = (
     "canonical_track_id",  # opens the track detail view (#140)
     "artist", "track", "album", "release_year",
-    "genres", "lastfm_tags", "discogs_styles",
+    "genres", "lastfm_tags", "lastfm_tags_source", "discogs_styles",
     "mood_tags", "mood_source", "mood_confidence",
     "play_count", "peak_year",
     "first_scrobbled", "last_scrobbled",

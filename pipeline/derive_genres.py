@@ -35,7 +35,7 @@ from pipeline.config import (
     get_logger,
 )
 from pipeline.enrich_apple_library import TRACKS_WITH_APPLE_PATH
-from pipeline.schema import atomic_open
+from pipeline.schema import atomic_open, tag_tier
 
 log = get_logger(__name__)
 
@@ -336,7 +336,11 @@ def derive_genres_for_track(track: dict) -> list[str]:
 
     _add(_genres_from_tags(track.get("discogs_styles") or []))
 
-    _add(_genres_from_tags(track.get("lastfm_tags") or []))
+    # Only the track's own tags. Album/artist tiers (#152) are other entities':
+    # one album tag would fill the gap Phase 4d fills more richly, and with
+    # its own provenance.
+    if tag_tier(track) == "track":
+        _add(_genres_from_tags(track.get("lastfm_tags") or []))
 
     return result
 

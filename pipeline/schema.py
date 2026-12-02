@@ -72,6 +72,8 @@ FIELD_DEFAULTS: dict[str, Any] = {
     # Genres / tags
     "genres": [],
     "lastfm_tags": [],
+    # "track" / "album" / "artist": which entity lastfm_tags describe (#152).
+    "lastfm_tags_source": None,
     "discogs_styles": [],
     "itunes_genre": None,
     # Phase 4d artist-level backfill: the raw evidence, then its provenance.
@@ -117,6 +119,19 @@ FIELD_DEFAULTS: dict[str, Any] = {
 HUMAN_EDITED_FIELDS: tuple[str, ...] = (
     "curation_state",
 )
+
+
+# Where a row's ``lastfm_tags`` came from, best first (#152): the track's own
+# getInfo tags, else its album's, else its artist's. Artist tags are shared by
+# every track of that artist, so they say nothing about this one in particular.
+TAG_TIERS: tuple[str, ...] = ("track", "album", "artist")
+
+
+def tag_tier(row: dict) -> str | None:
+    """The row's tag tier; rows tagged before tiers existed came from getInfo."""
+    if not row.get("lastfm_tags"):
+        return None
+    return row.get("lastfm_tags_source") or "track"
 
 
 # ── Versioned dataclasses ──
@@ -229,6 +244,7 @@ class TrackV6:
     audio_features: dict[str, Any] | None = None
     genres: list[str] = field(default_factory=list)
     lastfm_tags: list[str] = field(default_factory=list)
+    lastfm_tags_source: str | None = None
     discogs_styles: list[str] = field(default_factory=list)
     itunes_genre: str | None = None
     lastfm_listeners: int | None = None

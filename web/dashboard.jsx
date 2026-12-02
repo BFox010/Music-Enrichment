@@ -42,7 +42,7 @@ function playInWindow(t, tf) {
 /* The active highlight is its own element so it can carry a view-transition-name:
    the browser then tweens that box between items and the marker slides down the
    nav instead of blinking off one row and on to another. */
-const PAGE_IDS = ["overview","trajectory","seasonal","forgotten","map","albums","discover","explorer","genres","audio","constellation","coverage","sync"];
+const PAGE_IDS = ["overview","trajectory","seasonal","mainstream","forgotten","map","albums","discover","explorer","genres","audio","constellation","coverage","sync"];
 function pageFromHash() {
   const id = (location.hash || "").slice(1).split("/")[0];
   return PAGE_IDS.includes(id) ? id : null;
@@ -165,6 +165,7 @@ function App() {
   const TagConstellation = window.TagConstellation;
   const AlbumsPage               = window.AlbumsPage;
   const DiscoverPage             = window.DiscoverPage;
+  const MainstreamPage           = window.MainstreamPage;
   const ForgottenFavoritesPage   = window.ForgottenFavoritesPage;
   const [dzShow, setDzShow] = useState(false);
   const [toast, setToast] = useState("");
@@ -243,7 +244,7 @@ function App() {
     return () => (window.cancelIdleCallback || clearTimeout)(id);
   }, []);
   useEffect(() => {
-    const CHART_PAGES = ["trajectory", "map", "audio", "albums", "constellation", "coverage"];
+    const CHART_PAGES = ["trajectory", "map", "audio", "albums", "mainstream", "constellation", "coverage"];
     if (CHART_PAGES.includes(page)) loadECharts();
   }, [page]);
   const [chartsFailed, setChartsFailed] = useState(false);
@@ -504,7 +505,7 @@ function App() {
   /* ── aggregations (from filtered set) ── */
   const agg = useMemo(() => {
     const artistPlays = {}, moodCount = {}, moodOwned = {}, genreCount = {}, tagCount = {};
-    let withMood = 0, cov = { tags: 0, mbid: 0, styles: 0, af: 0, apple: 0, mood: 0, spotify: 0 };
+    let withMood = 0, cov = { tags: 0, mbid: 0, styles: 0, af: 0, apple: 0, mood: 0, spotify: 0, tagTiers: {} };
     let totalPlays = 0;
     /* Tag charts are play-weighted with conserved mass: one play contributes
        exactly 1.0, split across that track's tags. Counting one vote per track
@@ -528,7 +529,7 @@ function App() {
       if (t.moods && t.moods.length) withMood++;
       addMass(genreCount, t.genres, p);
       addMass(tagCount, [...(t.tags || []), ...(t.styles || [])], p);
-      if (t.tags.length) cov.tags++;
+      if (t.tags.length) { cov.tags++; const tier = t.tagTier || "track"; cov.tagTiers[tier] = (cov.tagTiers[tier] || 0) + 1; }
       if (t.mbid) cov.mbid++;
       if (t.styles.length) cov.styles++;
       if (t.af) cov.af++;
@@ -558,7 +559,8 @@ function App() {
       { label: "MusicBrainz ID", value: cov.mbid },
       { label: "Discogs styles", value: cov.styles },
       { label: "Audio features", value: cov.af },
-      { label: "Last.fm tags", value: cov.tags },
+      { label: "Last.fm tags", value: cov.tags,
+        parts: ["track", "album", "artist"].map((k) => ({ label: k, value: cov.tagTiers[k] || 0 })) },
       { label: "Apple Music", value: cov.apple },
       { label: "Spotify ID", value: cov.spotify }
     ];
@@ -691,6 +693,10 @@ function App() {
             <NavItem id="seasonal" page={page} onGo={goPage}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>
               Seasonal
+            </NavItem>
+            <NavItem id="mainstream" page={page} onGo={goPage}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 19v-4m5 4v-8m6 8V7m5 12V3" /></svg>
+              Mainstream
             </NavItem>
             <NavItem id="forgotten" page={page} onGo={goPage}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 22C6.48 22 2 17.52 2 12S6.48 2 12 2s10 4.48 10 10-4.48 10-10 10z"/><path d="M12 8v4l3 3"/><path d="M8 2.5l-2.5 2.5"/><path d="M16 2.5l2.5 2.5"/></svg>
@@ -835,6 +841,11 @@ function App() {
             <p className="page-lede">How you listen, season by season.</p>
           </div>
           {SeasonalPage && <SeasonalPage active={page === "seasonal"} refreshVersion={refreshVersion} onOpen={setDetail} />}
+        </div>
+
+        {/* ── PAGE: Mainstream ─────────────────────────────────────── */}
+        <div style={{ display: page === "mainstream" ? "" : "none" }}>
+          {MainstreamPage && <MainstreamPage active={page === "mainstream"} refreshVersion={refreshVersion} win={win} onOpen={setDetail} />}
         </div>
 
         {/* ── PAGE: Forgotten Favorites ───────────────────────────── */}

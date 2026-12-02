@@ -94,6 +94,7 @@ class TestTrackHistory:
         assert response.status_code == 200
         assert response.json() == {
             "track": "Café", "artist": "Beyoncé", "album": "Été", "artwork_url": "https://img/ete.jpg",
+            "listeners": None,
             "total": 4,
             "first": "2023-12-01T00:00:00Z", "last": "2024-03-02T00:00:00Z",
             "days_since_last": (datetime.now(timezone.utc).date() - datetime(2024, 3, 2).date()).days,

@@ -32,6 +32,7 @@ def fake(monkeypatch):
         "artist|blank": {"data": [_hit("Blank", cover="")]},
         "artist|mgmt": {"data": [_hit("Carminho")]},
         "artist|mgmt#plain": {"data": [_hit("MGMT", cover="plain")]},
+        "track|mach hommy kaytranada and 03 greedo|richaxxhaitian#lead": {"data": [_hit("Mach-Hommy", "#RICHAXXHAITIAN", "lead")]},
     })
     monkeypatch.setattr(artwork, "_get_client", lambda: f)
     return f
@@ -47,6 +48,11 @@ def test_artist_takes_their_top_tracks_album(fake):
 
 def test_a_stranger_falls_back_to_a_plain_search(fake):
     assert artwork.artwork("MGMT") == COVER.format("plain")
+
+
+def test_a_credit_list_falls_back_to_the_lead_artist(fake):
+    assert artwork.artwork("Mach-Hommy, KAYTRANADA & 03 Greedo", "#RICHAXXHAITIAN") == COVER.format("lead")
+    assert fake.keys[-1].endswith("#lead")
 
 
 def test_misses_and_coverless_albums_are_none(fake):

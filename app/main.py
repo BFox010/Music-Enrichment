@@ -233,6 +233,11 @@ def api_forgotten_favorites(
     )
 
 
+@app.get("/api/mainstream")
+def api_mainstream(top: int = Query(15, ge=1, le=100), window: Optional[str] = _WINDOW):
+    return metrics.mainstream(window=window, top=top)
+
+
 @app.get("/api/discover")
 def api_discover(top: int = Query(30, ge=1, le=100), window: Optional[str] = _WINDOW):
     # Imported here: it builds a Last.fm client, which no other route needs.
@@ -248,7 +253,7 @@ async def api_art(artist: str = Query(..., min_length=1, max_length=300),
     from app.artwork import artwork
     url = await asyncio.to_thread(artwork, artist, track)
     if not url:
-        return Response(status_code=404, headers={"Cache-Control": "max-age=86400"})
+        return Response(status_code=404, headers={"Cache-Control": "max-age=3600"})
     return RedirectResponse(url, status_code=302, headers={"Cache-Control": "max-age=604800"})
 
 

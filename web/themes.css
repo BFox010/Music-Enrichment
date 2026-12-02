@@ -435,6 +435,11 @@ section.block { margin-bottom: 16px; }
 .covrow .cov-pct small { color: var(--muted-s); font-weight: 500; font-size: 10.5px; }
 .covrow .cov-track { height: 8px; background: var(--track-bg); border-radius: var(--bar-radius); overflow: hidden; }
 .covrow .cov-fill { height: 100%; border-radius: var(--bar-radius); background-image: var(--bar-texture); transition: width .5s cubic-bezier(.2,.7,.2,1); }
+.covrow .cov-track:has(.cov-part) { display: flex; gap: 2px; }
+.covrow .cov-part { flex: none; }
+.cov-parts { display: flex; gap: 12px; margin-top: 5px; font-size: 11px; color: var(--muted-s); }
+.cov-parts span { display: inline-flex; align-items: center; gap: 5px; }
+.cov-parts i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
 
 /* ============================================================
    Timeframe slicer
@@ -965,6 +970,68 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
   /* The sparkline moves under the track info instead of disappearing. */
   .ff-row { grid-template-columns: 22px 42px 1fr auto; grid-template-areas: "rank art info drop" ". . spark spark"; gap: 6px 10px; }
   .ff-then { font-size: 19px; }
+}
+
+/* Mainstream */
+.mainstream-page {
+  --mainstream-deep: color-mix(in oklab, var(--accent) 30%, var(--panel-2));
+  --mainstream-niche: color-mix(in oklab, var(--accent) 52%, var(--panel-2));
+  --mainstream-known: color-mix(in oklab, var(--accent) 76%, var(--panel-2));
+  --mainstream-hit: var(--accent);
+  min-width: 0;
+}
+.mainstream-score { font-family: var(--font-display); font-size: clamp(52px, 8vw, 76px); font-weight: 700; line-height: 1; }
+.mainstream-score > span { margin-left: 6px; color: var(--muted-s); font-size: 20px; font-weight: 500; }
+.mainstream-scale {
+  position: relative; height: 8px; margin: 16px 0 8px; border-radius: var(--bar-radius);
+  background: linear-gradient(90deg, var(--mainstream-deep), var(--mainstream-niche), var(--mainstream-known), var(--mainstream-hit));
+}
+.mainstream-scale > span {
+  position: absolute; top: 50%; left: clamp(7px, var(--score), 100% - 7px); transform: translate(-50%, -50%);
+  width: 14px; height: 14px; border: 2px solid var(--panel); border-radius: 50%; background: var(--text);
+}
+.mainstream-scale-labels { display: flex; justify-content: space-between; color: var(--muted-s); font-family: var(--font-mono); font-size: 11px; }
+.mainstream-median { margin-top: 14px; color: var(--text-2); font-size: 13px; }
+
+.mainstream-band-deep { --band-color: var(--mainstream-deep); }
+.mainstream-band-niche { --band-color: var(--mainstream-niche); }
+.mainstream-band-known { --band-color: var(--mainstream-known); }
+.mainstream-band-hit { --band-color: var(--mainstream-hit); }
+.mainstream-bands { display: flex; height: 14px; overflow: hidden; border-radius: var(--bar-radius); }
+.mainstream-bands > span { flex-basis: 0; background: var(--band-color); }
+.mainstream-legend {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 16px;
+  margin: 12px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--text-2);
+}
+.mainstream-legend li { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: baseline; gap: 6px; }
+.mainstream-legend i { width: 8px; height: 8px; border-radius: 2px; background: var(--band-color); }
+.mainstream-range { color: var(--muted-s); white-space: nowrap; }
+.mainstream-legend strong { font-family: var(--font-mono); color: var(--text); }
+.mainstream-chart { width: 100%; height: 200px; }
+
+.mainstream-tracks { margin: 0; padding: 0; list-style: none; }
+.mainstream-tracks li + li { border-top: 1px solid var(--line-soft); }
+.mainstream-track-grid {
+  display: grid; grid-template-columns: 2ch 36px minmax(0, 1fr) minmax(5ch, max-content) 9ch;
+  align-items: center; gap: 8px; padding: 0 4px; text-align: right; font: 11px var(--font-mono);
+}
+.mainstream-track-labels { color: var(--muted-s); }
+.mainstream-track-labels > :first-child { grid-column: 4; }
+.mainstream-track {
+  width: 100%; padding-block: 8px; background: none; color: var(--text); border: 0; border-radius: var(--radius-sm);
+}
+.mainstream-track:enabled { cursor: pointer; }
+.mainstream-track:enabled:hover { background: var(--panel-2); }
+.mainstream-track:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mainstream-track .album-meta { text-align: left; font-family: var(--font-body); }
+.mainstream-track .album-name, .mainstream-track .album-artist { display: block; }
+.mainstream-plays { font-weight: 700; }
+.mainstream-listeners { color: var(--text-2); }
+@media (max-width: 1000px) {
+  .mainstream-legend { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .mainstream-lists { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ============================================================

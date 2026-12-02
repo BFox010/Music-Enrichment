@@ -38,7 +38,7 @@ from pipeline.config import (
 )
 from pipeline.name_variations import strip_feat
 from pipeline.normalize import normalize_track
-from pipeline.schema import atomic_open, compute_canonical_track_id
+from pipeline.schema import TAG_TIERS, atomic_open, compute_canonical_track_id, tag_tier
 
 log = get_logger(__name__)
 
@@ -350,11 +350,20 @@ def merge_cluster(rows: list[dict]) -> dict:
     if lasts:
         merged["last_scrobbled"] = max(lasts)
 
-    for field in ("genres", "lastfm_tags", "discogs_styles", "lastfm_artist_tags",
+    for field in ("genres", "discogs_styles", "lastfm_artist_tags",
                   "enrichment_sources", "playlists"):
         values = _union_lists(rows, field)
         if values:
             merged[field] = values
+
+    # Tags from the best tier only: a variant's artist tags must not ride into
+    # a row the track's own tags describe, under the track's label.
+    tagged = [r for r in rows if r.get("lastfm_tags")]
+    if tagged:
+        best = min(TAG_TIERS.index(tag_tier(r)) for r in tagged)
+        merged["lastfm_tags"] = _union_lists(
+            [r for r in tagged if TAG_TIERS.index(tag_tier(r)) == best], "lastfm_tags")
+        merged["lastfm_tags_source"] = TAG_TIERS[best]
 
     # Fill scalar gaps from the other rows rather than losing them. A field with
     # its own provenance travels with it: an ISRC taken from another row keeps
