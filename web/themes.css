@@ -316,7 +316,7 @@ section.block { margin-bottom: 16px; }
    Ranked horizontal bars (top artists / tags)
    ============================================================ */
 .hbars { display: flex; flex-direction: column; gap: 2px; }
-.hbar { position: relative; display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 12px; padding: 7px 8px; border-radius: var(--radius-sm); cursor: pointer; transition: background .14s; }
+.hbar { position: relative; display: grid; grid-template-columns: 20px 30px 1fr auto; align-items: center; gap: 12px; padding: 7px 8px; border-radius: var(--radius-sm); cursor: pointer; transition: background .14s; }
 .hbar:hover { background: var(--panel-2); }
 .hbar.active { background: color-mix(in oklab, var(--accent) 16%, var(--panel)); }
 .hbar .rank { font-family: var(--font-mono); font-size: 11px; color: var(--faint); text-align: right; font-weight: 600; }
@@ -331,7 +331,7 @@ section.block { margin-bottom: 16px; }
    Top tracks list
    ============================================================ */
 .tracklist { display: flex; flex-direction: column; }
-.trk { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 12px; padding: 9px 6px; border-bottom: 1px solid var(--line-soft); }
+.trk { display: grid; grid-template-columns: 22px 34px 1fr auto; align-items: center; gap: 12px; padding: 9px 6px; border-bottom: 1px solid var(--line-soft); }
 .trk:last-child { border-bottom: 0; }
 .trk .trk-rank { font-family: var(--font-mono); font-size: 11px; color: var(--faint); font-weight: 600; text-align: right; }
 .trk .trk-name { font-size: 13.5px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }

@@ -5,6 +5,7 @@ always wins. The ``web/`` directory is mounted at ``/`` and served with
 ``html=True`` so ``index.html`` is the SPA fallback.
 """
 
+import asyncio
 import hashlib
 import json
 import os
@@ -14,7 +15,7 @@ from typing import Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from dotenv import load_dotenv
 from pipeline.config import REPO_ROOT, SCROBBLES_PATH, TRACKS_PATH
@@ -237,6 +238,18 @@ def api_discover(top: int = Query(30, ge=1, le=100), window: Optional[str] = _WI
     # Imported here: it builds a Last.fm client, which no other route needs.
     from app.discover import discover
     return discover(window=window, top=top)
+
+
+@app.get("/api/art")
+async def api_art(artist: str = Query(..., min_length=1, max_length=300),
+                  track: Optional[str] = Query(None, max_length=300)):
+    """302 to a cover, or 404. Off the request thread pool: a page asks for
+    dozens at once, and the rate limit would queue the dashboard's own calls."""
+    from app.artwork import artwork
+    url = await asyncio.to_thread(artwork, artist, track)
+    if not url:
+        return Response(status_code=404, headers={"Cache-Control": "max-age=86400"})
+    return RedirectResponse(url, status_code=302, headers={"Cache-Control": "max-age=604800"})
 
 
 @app.get("/api/tag-graph")

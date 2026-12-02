@@ -109,7 +109,7 @@ function DetailSheet({ target, onClose }) {
            onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <div className="detail-heading">
-            <AlbumArt album={albumName || title} src={data?.artwork_url || target.artwork} />
+            <AlbumArt album={albumName || title} src={data?.artwork_url || target.artwork || (album ? null : artSrc(data?.artist || target.artist, title))} />
             <div className="detail-heading-text">
               <h3 className="card-title detail-title" id="detail-title">{title || "…"}</h3>
               <div className="detail-sub">
@@ -206,7 +206,7 @@ function SearchBox({ value, onChange, onOpen }) {
           {results.tracks.map((t) => (
             <button key={"t" + t.id} className="search-hit" role="option" aria-selected="false"
                     onClick={() => pick({ kind: "track", id: t.id, title: t.track, artist: t.artist, album: t.album, artwork: t.artwork_url })}>
-              <AlbumArt album={t.album || t.track} src={t.artwork_url} size={30} />
+              <AlbumArt album={t.album || t.track} src={t.artwork_url || artSrc(t.artist, t.track)} size={30} />
               <span className="search-hit-main">{t.track}</span>
               <span className="search-hit-sub">{t.artist}</span>
               <span className="search-hit-n num">{t.plays}</span>

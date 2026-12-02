@@ -538,7 +538,12 @@ function App() {
       if (t.spotify) cov.spotify++;
     }
     const n = filtered.length || 1;
-    const topArtists = topEntries(artistPlays, 12).filter((a) => a.value > 0).map((a) => ({ ...a, sub: filtered.filter((t) => t.artist === a.key).length + " trk" }));
+    const topArtists = topEntries(artistPlays, 12).filter((a) => a.value > 0).map((a) => {
+      const own = filtered.filter((t) => t.artist === a.key);
+      // Cover of their most-played track that has one; HBars asks the server otherwise.
+      const art = own.filter((t) => t.art).sort((x, y) => playOf(y) - playOf(x))[0]?.art || null;
+      return { ...a, art, sub: own.length + " trk" };
+    });
     const topTracks = [...filtered].map((t) => ({ ...t, wp: playOf(t) })).filter((t) => t.wp > 0).sort((a, b) => b.wp - a.wp).slice(0, 12);
     const moods = topEntries(moodCount, 14).map((m) => ({ ...m, owned: moodOwned[m.key] || 0 }));
     const genresAll = Object.entries(genreCount).sort((a, b) => b[1] - a[1]);

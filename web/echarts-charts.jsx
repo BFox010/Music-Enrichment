@@ -861,6 +861,12 @@ const ALBUM_SORT_DESC = {
   tracks: <><b>Tracks</b>: the album's songs in your library.</>,
 };
 
+/* Server-side cover lookup for rows with no artwork_url; 404s to the gradient tile. */
+function artSrc(artist, track) {
+  if (!artist) return null;
+  return "/api/art?artist=" + encodeURIComponent(artist) + (track ? "&track=" + encodeURIComponent(track) : "");
+}
+
 function AlbumArt({ album, src, size = 44 }) {
   return <AlbumCover key={src} album={album} src={src} size={size} />;
 }
@@ -1257,7 +1263,7 @@ function ForgottenFavoritesPage({ active, refreshVersion = 0, onOpen }) {
                  {...(onOpen && item.id ? pressable(() => onOpen({ kind: "track", id: item.id, title: item.track, artist: item.artist,
                    artwork: item.artwork_url, recent: { start: item.recent_start, end: item.recent_end } }), { label: "Open history for " + item.track }) : {})}>
               <span className="ff-rank num">{i + 1}</span>
-              <AlbumArt album={item.track} src={item.artwork_url} size={42} />
+              <AlbumArt album={item.track} src={item.artwork_url || artSrc(item.artist, item.track)} size={42} />
               <div className="ff-info">
                 <div className="ff-track">{item.track}</div>
                 <div className="ff-artist">{item.artist}</div>
@@ -1383,7 +1389,7 @@ function DiscoverPage({ active, refreshVersion = 0, win = "" }) {
                       <li key={JSON.stringify([item.artist, item.track])}>
                         <a className="discover-row" href={item.url} target="_blank" rel="noopener">
                           <span className="album-rank num" aria-hidden="true">{i + 1}</span>
-                          <AlbumArt album={name} size={36} />
+                          <AlbumArt album={name} src={artSrc(item.artist, item.track)} size={36} />
                           <div className="album-meta">
                             <div className="album-name" title={name}>{name}</div>
                             {item.track && <div className="album-artist" title={item.artist}>{item.artist}</div>}

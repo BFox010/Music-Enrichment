@@ -106,7 +106,7 @@ function makeRealm() {
   vm.runInContext(PROCESSING, ctx, { filename: "data-processing.js" });
   vm.runInContext(`(function(){\n${CHARTS}\n;window.AudioFeatureExtremes=AudioFeatureExtremes;})();`, ctx);
   vm.runInContext(
-    `(function(){\n${COMPILED}\n;${[...COMPONENTS, "TimelineChart", "SeasonalPage", "AlbumArt", "useEChart", "themeVars", "ChartLoading", "escapeHtml"].map((n) => `window.${n}=${n};`).join("")}})();`,
+    `(function(){\n${COMPILED}\n;${[...COMPONENTS, "TimelineChart", "SeasonalPage", "AlbumArt", "artSrc", "useEChart", "themeVars", "ChartLoading", "escapeHtml"].map((n) => `window.${n}=${n};`).join("")}})();`,
     ctx, { filename: "echarts-charts.jsx" },
   );
   vm.runInContext(`(function(){\n${DETAIL}\n;window.SearchBox=SearchBox;window.DetailSheet=DetailSheet;})();`, ctx);
@@ -359,6 +359,8 @@ test("Discover shows recommendations and empty states for the current timeframe 
     assert.equal(track.findByProps({ title: "Seed Song" }).children.join(""), "← Seed Song");
     assert.equal(track.findByProps({ title: "New Song" }).children.join(""), "New Song");
     assert.equal(track.findByProps({ title: "New Artist" }).children.join(""), "New Artist");
+    assert.deepEqual(links().map((a) => a.findByType("img").props.src),
+      ["/api/art?artist=New%20Artist", "/api/art?artist=New%20Artist&track=New%20Song"]);
     assert.equal(track.props.target, "_blank");
     assert.equal(track.props.rel, "noopener");
     assert.equal(track.findByProps({ title: "Similarity score" }).findByType("span").props.style.width, "85%");
