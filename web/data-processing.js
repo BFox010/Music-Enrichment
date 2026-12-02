@@ -275,6 +275,8 @@ function normalizeTrack(raw, i) {
     release_year: raw.release_year || null,
     genres: Array.isArray(raw.genres) ? raw.genres : [],
     tags: Array.isArray(raw.lastfm_tags) ? raw.lastfm_tags : (Array.isArray(raw.tags) ? raw.tags : []),
+    // track / album / artist (#152); rows tagged before tiers came from the track.
+    tagTier: raw.lastfm_tags_source || null,
     styles: Array.isArray(raw.discogs_styles) ? raw.discogs_styles : (Array.isArray(raw.styles) ? raw.styles : []),
     moods: raw.mood_tags || raw.moods || null,
     mood_source: raw.mood_source || null,

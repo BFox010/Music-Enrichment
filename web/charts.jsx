@@ -616,7 +616,17 @@ function CoverageBars({ rows, total }) {
               <span className="cov-label">{r.label}</span>
               <span className="cov-pct num">{pct.toFixed(1)}% <small>· {r.value.toLocaleString()}</small></span>
             </div>
-            <div className="cov-track"><div className="cov-fill" style={{ width: pct + "%", background: color }}></div></div>
+            <div className="cov-track">
+              {r.parts
+                ? r.parts.map((p, i) => <div key={p.label} className="cov-fill cov-part" title={`${p.label}: ${p.value.toLocaleString()}`}
+                    style={{ width: (total ? (p.value / total) * 100 : 0) + "%", background: color, opacity: [1, 0.6, 0.32][i] }}></div>)
+                : <div className="cov-fill" style={{ width: pct + "%", background: color }}></div>}
+            </div>
+            {r.parts && (
+              <div className="cov-parts num">
+                {r.parts.map((p, i) => <span key={p.label}><i style={{ background: color, opacity: [1, 0.6, 0.32][i] }} />{p.label} {p.value.toLocaleString()}</span>)}
+              </div>
+            )}
           </div>
         );
       })}

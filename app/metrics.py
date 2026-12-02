@@ -18,6 +18,7 @@ from typing import Any, Callable, Optional
 
 from app.data import Snapshot, get_scrobbles, get_snapshot
 from pipeline.config import SEASON_BY_MONTH
+from pipeline.schema import TAG_TIERS, tag_tier
 
 _COVERAGE_FIELDS: list[tuple[str, str]] = [
     ("genres", "genres"),
@@ -304,6 +305,7 @@ def overview(window: Optional[str] = None) -> dict[str, Any]:
     for label, field in _COVERAGE_FIELDS:
         count = sum(1 for t in tracks if t.get(field))
         cov[label] = {"n": count, "pct": round(count / n * 100, 1) if n else 0.0}
+    tiers = Counter(tag_tier(t) for t in tracks)
 
     scrobble_range: dict[str, Any] = {}
     years = [s["year"] for s in scrobbles if s.get("year") is not None]
@@ -315,6 +317,8 @@ def overview(window: Optional[str] = None) -> dict[str, Any]:
         "scrobble_count": len(scrobbles),
         "scrobble_range": scrobble_range,
         "coverage": cov,
+        # Tracks per lastfm_tags tier; they sum to coverage["lastfm_tags"]["n"].
+        "tag_tiers": {tier: tiers[tier] for tier in TAG_TIERS},
     }
 
 
@@ -908,6 +912,8 @@ def tag_graph(
         track = _lookup(index, s)
         if not track:
             continue
+        if field == "lastfm_tags" and tag_tier(track) == "artist":
+            continue  # one artist's tags on all its tracks would form a clique
         tags = list(dict.fromkeys(v for v in (track.get(field) or []) if v))
         for tag in tags:
             tag_counts[tag] += 1
