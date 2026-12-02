@@ -504,7 +504,7 @@ function App() {
   /* ── aggregations (from filtered set) ── */
   const agg = useMemo(() => {
     const artistPlays = {}, moodCount = {}, moodOwned = {}, genreCount = {}, tagCount = {};
-    let withMood = 0, cov = { tags: 0, mbid: 0, styles: 0, af: 0, apple: 0, mood: 0, spotify: 0 };
+    let withMood = 0, cov = { tags: 0, mbid: 0, styles: 0, af: 0, apple: 0, mood: 0, spotify: 0, tagTiers: {} };
     let totalPlays = 0;
     /* Tag charts are play-weighted with conserved mass: one play contributes
        exactly 1.0, split across that track's tags. Counting one vote per track
@@ -528,7 +528,7 @@ function App() {
       if (t.moods && t.moods.length) withMood++;
       addMass(genreCount, t.genres, p);
       addMass(tagCount, [...(t.tags || []), ...(t.styles || [])], p);
-      if (t.tags.length) cov.tags++;
+      if (t.tags.length) { cov.tags++; const tier = t.tagTier || "track"; cov.tagTiers[tier] = (cov.tagTiers[tier] || 0) + 1; }
       if (t.mbid) cov.mbid++;
       if (t.styles.length) cov.styles++;
       if (t.af) cov.af++;
@@ -553,7 +553,8 @@ function App() {
       { label: "MusicBrainz ID", value: cov.mbid },
       { label: "Discogs styles", value: cov.styles },
       { label: "Audio features", value: cov.af },
-      { label: "Last.fm tags", value: cov.tags },
+      { label: "Last.fm tags", value: cov.tags,
+        parts: ["track", "album", "artist"].map((k) => ({ label: k, value: cov.tagTiers[k] || 0 })) },
       { label: "Apple Music", value: cov.apple },
       { label: "Spotify ID", value: cov.spotify }
     ];
