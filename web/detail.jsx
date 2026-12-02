@@ -130,6 +130,7 @@ function DetailSheet({ target, onClose }) {
             <>
               <div className="detail-stats">
                 <DetailStat label="Plays" val={data.total.toLocaleString()} />
+                {!album && data.listeners != null && <DetailStat label="Global listeners" val={formatCompactCount(data.listeners)} />}
                 <DetailStat label="Peak year" val={data.peak.period || "—"} sub={data.peak.plays ? `${data.peak.plays} plays` : ""} />
                 {recent
                   ? <DetailStat label="Then vs now" val={`${data.peak.plays} → ${recentPlays}`}

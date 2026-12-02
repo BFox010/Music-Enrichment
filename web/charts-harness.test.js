@@ -45,6 +45,18 @@ const SEASON_API = {
   total: 20, share: 0.3, plays_per_day: 2, years: [], active_days: 10, artists: 1, discoveries: 1,
   defining: { genres: [], moods: [], artists: [] }, top_tracks: [], staples: [],
 };
+const MAINSTREAM_API = {
+  window: null, score: 70, median_listeners: 282000, plays: 110, covered: 100,
+  bands: [
+    { key: "deep", min: 0, plays: 10, pct: 10 },
+    { key: "niche", min: 10000, plays: 15, pct: 15 },
+    { key: "known", min: 100000, plays: 45, pct: 45 },
+    { key: "hit", min: 1000000, plays: 30, pct: 30 },
+  ],
+  by_year: [{ year: 2023, score: 58, plays: 45 }, { year: 2024, score: 70, plays: 55 }],
+  deep_cuts: [{ id: "one", track: "Deep Track", artist: "A", album: "Record", artwork_url: "https://example.test/cover.jpg", plays: 10, listeners: 7800 }],
+  hits: [{ id: "two", track: "Hit Track", artist: "B", album: "Record II", artwork_url: null, plays: 30, listeners: 1200000 }],
+};
 
 /** A browser-ish realm with the chart module loaded and every side effect recorded. */
 function makeRealm() {
@@ -106,7 +118,7 @@ function makeRealm() {
   vm.runInContext(PROCESSING, ctx, { filename: "data-processing.js" });
   vm.runInContext(`(function(){\n${CHARTS}\n;window.AudioFeatureExtremes=AudioFeatureExtremes;})();`, ctx);
   vm.runInContext(
-    `(function(){\n${COMPILED}\n;${[...COMPONENTS, "TimelineChart", "SeasonalPage", "AlbumArt", "useEChart", "themeVars", "ChartLoading", "escapeHtml"].map((n) => `window.${n}=${n};`).join("")}})();`,
+    `(function(){\n${COMPILED}\n;${[...COMPONENTS, "TimelineChart", "SeasonalPage", "AlbumArt", "useEChart", "themeVars", "ChartLoading", "escapeHtml", "formatCompactCount"].map((n) => `window.${n}=${n};`).join("")}})();`,
     ctx, { filename: "echarts-charts.jsx" },
   );
   vm.runInContext(`(function(){\n${DETAIL}\n;window.SearchBox=SearchBox;window.DetailSheet=DetailSheet;})();`, ctx);
@@ -397,6 +409,62 @@ test("Seasonal shows optional albums with artwork and opens album history", asyn
   }
 });
 
+test("Mainstream renders listener bands, rankings, and a yearly score", async () => {
+  const realm = makeRealm();
+  const { ctx, rec } = realm;
+  const opened = [];
+  ctx.fetch = async () => ({ ok: true, json: async () => MAINSTREAM_API });
+  ctx.echarts = ctx.echartsStub;
+  const renderer = await mount(realm, "MainstreamPage", { onOpen: (target) => opened.push(target) });
+  try {
+    const root = renderer.root;
+    const score = root.findByProps({ className: "mainstream-score num" });
+    assert.equal(score.children[0], "70");
+    assert.equal(score.findByType("span").children[0], "/100");
+    assert.equal(root.findByProps({ className: "mainstream-median" }).children.join(""), "282k listeners, median play");
+    assert.deepEqual(root.findByProps({ className: "mainstream-bands" }).findAllByType("span").map((n) => n.props.style.flexGrow), [10, 15, 45, 30]);
+    assert.deepEqual(root.findAllByProps({ className: "mainstream-listeners num" }).map((n) => n.children[0]), ["7.8k", "1.2M"]);
+    const [row] = root.findAllByType("button");
+    assert.equal(row.findByType("img").props.width, 36);
+    row.props.onClick();
+    assert.deepEqual({ ...opened[0] }, { kind: "track", id: "one", title: "Deep Track", artist: "A", album: "Record", artwork: MAINSTREAM_API.deep_cuts[0].artwork_url });
+    const chart = rec.instances[0].latest;
+    assert.deepEqual([chart.yAxis.min, chart.yAxis.max], [0, 100]);
+    assert.deepEqual(Array.from(chart.xAxis.data), [2023, 2024]);
+    assert.deepEqual(Array.from(chart.series[0].data), [58, 70]);
+  } finally {
+    await TestRenderer.act(async () => renderer.unmount());
+  }
+});
+
+test("Mainstream follows the window and refresh, ignoring stale responses and showing None", async () => {
+  const realm = makeRealm();
+  const { ctx } = realm;
+  const pending = new Map();
+  ctx.fetch = (url) => new Promise((resolve) => pending.set(url, (data) => resolve({ ok: true, json: async () => data })));
+  const renderer = await mount(realm, "MainstreamPage", { win: "2024" });
+  const update = (refreshVersion) => renderer.update(React.createElement(ctx.MainstreamPage, { active: true, win: "2025-01", refreshVersion }));
+  try {
+    TestRenderer.act(() => update(0));
+    const first = "/api/mainstream?top=15&window=2024";
+    const current = "/api/mainstream?top=15&window=2025-01";
+    assert.deepEqual([...pending.keys()], [first, current]);
+    await TestRenderer.act(async () => pending.get(current)({ ...MAINSTREAM_API, score: 0, median_listeners: 1000, by_year: MAINSTREAM_API.by_year.slice(0, 1) }));
+    await TestRenderer.act(async () => pending.get(first)(MAINSTREAM_API));
+    assert.equal(renderer.root.findByProps({ className: "mainstream-score num" }).children[0], "0");
+    assert.equal(renderer.root.findAllByProps({ className: "mainstream-chart" }).length, 0);
+
+    const previous = pending.get(current);
+    TestRenderer.act(() => update(1));
+    assert.notEqual(pending.get(current), previous);
+    await TestRenderer.act(async () => pending.get(current)({ ...MAINSTREAM_API, score: null, median_listeners: null }));
+    assert.equal(renderer.root.findByProps({ className: "empty" }).children.join(""), "None");
+    assert.equal(renderer.root.findAllByType("button").length, 0);
+  } finally {
+    await TestRenderer.act(async () => renderer.unmount());
+  }
+});
+
 test("track and album histories show the API cover and complete dates", async () => {
   for (const kind of ["track", "album"]) {
     const realm = makeRealm();
@@ -407,11 +475,14 @@ test("track and album histories show the API cover and complete dates", async ()
       json: async () => ({
         album: "Record", track: "Song", artist: "A", total: 2, peak: {}, monthly: [],
         first: "2020-09-19T02:00:00Z", last: "2024-06-18T12:00:00Z", artwork_url: artwork,
+        listeners: kind === "track" ? 7800 : null,
       }),
     });
     const renderer = await mount(realm, "DetailSheet", { target: { kind, id: "one" }, onClose() {} });
     try {
       assert.equal(renderer.root.findByType("img").props.src, artwork);
+      const listeners = renderer.root.findAllByType("span").find((n) => n.children[0] === "Global listeners");
+      assert.equal(listeners?.parent.findByProps({ className: "detail-stat-val num" }).children[0], kind === "track" ? "7.8k" : undefined);
       const dates = renderer.root.findAllByProps({ className: "detail-stat-val num detail-date" }).map((t) => t.children[0]);
       assert.deepEqual(dates, ["2020-09-19", "2024-06-18"].map((iso) =>
         new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })

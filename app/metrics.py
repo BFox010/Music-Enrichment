@@ -607,6 +607,7 @@ def track_history(id: str, window: Optional[str] = None) -> Optional[dict]:
         "artist": track.get("artist") or "",
         "album": track.get("album") or "",
         "artwork_url": track.get("artwork_url") or _cover(by_album.get(_album_id(track), [])),
+        "listeners": track.get("lastfm_listeners"),
         **history,
     }
 
@@ -1064,4 +1065,109 @@ def seasonal(season: str) -> dict[str, Any]:
         "defining": defining, "top_tracks": [track_row(key) for key in ranked[:20]],
         "top_albums": top_albums,
         "staples": [dict(track_row(key), years=sorted(track_years[key])) for key in staples[:12]],
+    }
+
+
+# ── Mainstream meter (#150) ──
+# Fixed log scale on Last.fm global listeners, so a score means the same thing
+# in every window and year: 1k listeners scores 0, ~3.2M scores 100.
+_MAINSTREAM_LOW, _MAINSTREAM_HIGH = 3.0, 6.5
+# (key, lower bound in listeners); a band runs up to the next one's bound.
+MAINSTREAM_BANDS: list[tuple[str, int]] = [
+    ("deep", 0), ("niche", 10_000), ("known", 100_000), ("hit", 1_000_000),
+]
+# A year with fewer plays than this is left off by_year: a handful of plays
+# isn't a score, and the chart's category axis would draw it next to a year
+# a decade later.
+MAINSTREAM_MIN_YEAR_PLAYS = 100
+
+
+def _mainstream_score(log_listeners: list[float]) -> Optional[int]:
+    """0-100 at the play-weighted median; the list holds one entry per play."""
+    if not log_listeners:
+        return None
+    ordered = sorted(log_listeners)
+    mid = ordered[len(ordered) // 2]
+    span = _MAINSTREAM_HIGH - _MAINSTREAM_LOW
+    return round(min(max((mid - _MAINSTREAM_LOW) / span, 0.0), 1.0) * 100)
+
+
+def _band(listeners: int) -> str:
+    key = MAINSTREAM_BANDS[0][0]
+    for name, low in MAINSTREAM_BANDS:
+        if listeners >= low:
+            key = name
+    return key
+
+
+def mainstream(window: Optional[str] = None, top: int = 15) -> dict[str, Any]:
+    """How mainstream the plays in ``window`` are, by each track's global listeners.
+
+    Plays of tracks Last.fm has no listener count for are left out of every
+    figure; ``covered`` says how many plays the figures rest on.
+    """
+    snap = get_snapshot()
+    index = _track_index(snap)
+    matches = window_predicate(window)
+    _, by_album = _detail_catalog(snap)
+
+    logs: list[float] = []
+    by_year: dict[int, list[float]] = defaultdict(list)
+    band_plays: Counter[str] = Counter()
+    plays: Counter[str] = Counter()
+    rows: dict[str, dict] = {}
+    total = 0
+    for s in snap.scrobbles:
+        if not matches(s):
+            continue
+        total += 1
+        track = _lookup(index, s)
+        listeners = track.get("lastfm_listeners") if track else None
+        if not listeners or listeners <= 0:
+            continue
+        x = math.log10(listeners)
+        logs.append(x)
+        if s.get("year") is not None:
+            by_year[int(s["year"])].append(x)
+        band_plays[_band(listeners)] += 1
+        key = track.get("canonical_track_id") or "|".join(_name_key(track))
+        plays[key] += 1
+        rows[key] = track
+
+    def _item(key: str) -> dict:
+        t = rows[key]
+        return {
+            "id": t.get("canonical_track_id"),
+            "track": t.get("track") or "",
+            "artist": t.get("artist") or "",
+            "album": t.get("album") or "",
+            "artwork_url": t.get("artwork_url") or _cover(by_album.get(_album_id(t), [])),
+            "plays": plays[key],
+            "listeners": t["lastfm_listeners"],
+        }
+
+    def _top(band: str) -> list[dict]:
+        keys = [k for k in plays if _band(rows[k]["lastfm_listeners"]) == band]
+        keys.sort(key=lambda k: (-plays[k], rows[k]["lastfm_listeners"], k))
+        return [_item(k) for k in keys[:top]]
+
+    covered = len(logs)
+    ordered = sorted(logs)
+    return {
+        "window": window or "all",
+        "score": _mainstream_score(logs),
+        "median_listeners": round(10 ** ordered[len(ordered) // 2]) if ordered else None,
+        "plays": total,
+        "covered": covered,
+        "bands": [
+            {"key": name, "min": low, "plays": band_plays[name],
+             "pct": round(band_plays[name] / covered * 100, 1) if covered else 0.0}
+            for name, low in MAINSTREAM_BANDS
+        ],
+        "by_year": [
+            {"year": y, "score": _mainstream_score(xs), "plays": len(xs)}
+            for y, xs in sorted(by_year.items()) if len(xs) >= MAINSTREAM_MIN_YEAR_PLAYS
+        ],
+        "deep_cuts": _top("deep"),
+        "hits": _top("hit"),
     }

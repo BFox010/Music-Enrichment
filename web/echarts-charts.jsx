@@ -1339,10 +1339,159 @@ function ForgottenFavoritesPage({ active, refreshVersion = 0, onOpen }) {
   );
 }
 
+/* ── Mainstream ── */
+const MAINSTREAM_BANDS = [
+  ["deep", "Deep cuts", "<10k"],
+  ["niche", "Niche", "10k–100k"],
+  ["known", "Known", "100k–1M"],
+  ["hit", "Hits", "1M+"],
+];
+const compactCount = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+
+function formatCompactCount(count) {
+  return compactCount.format(count).replace(/K$/, "k");
+}
+
+function MainstreamYears({ years }) {
+  const ref = useRef(null);
+  const chart = useEChart(ref);
+  useEffect(() => {
+    if (!chart.current) return;
+    const c = themeVars();
+    chart.current.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: c.panel, borderColor: c.line,
+        textStyle: { color: c.text }, valueFormatter: (score) => `${score}/100` },
+      grid: { top: 12, bottom: 24, left: 36, right: 22 },
+      xAxis: { type: "category", data: years.map((row) => row.year), boundaryGap: false,
+        axisLine: { lineStyle: { color: c.line } }, axisTick: { show: false },
+        axisLabel: { color: c.muted, hideOverlap: true } },
+      yAxis: { type: "value", min: 0, max: 100, interval: 25, axisLabel: { color: c.muted },
+        splitLine: { lineStyle: { color: c.line, type: "dashed" } } },
+      series: [{ name: "Score", type: "line", data: years.map((row) => row.score), symbol: "circle",
+        symbolSize: 6, itemStyle: { color: c.accent }, lineStyle: { width: 2 } }],
+    }, true);
+  }, [years, chart.current]);
+  return (
+    <section className="block card">
+      <div className="card-head"><h3 className="card-title">By year</h3></div>
+      <div ref={ref} className="mainstream-chart" role="img" aria-label="Mainstream score by year, from 0 to 100" />
+    </section>
+  );
+}
+
+function MainstreamTracks({ title, tracks, onOpen }) {
+  return (
+    <section className="card">
+      <div className="card-head"><h3 className="card-title">{title}</h3></div>
+      {tracks.length ? (
+        <>
+          <div className="mainstream-track-grid mainstream-track-labels" aria-hidden="true">
+            <span>Plays</span><span title="Global Last.fm listeners">Listeners</span>
+          </div>
+          <ol className="mainstream-tracks" role="list">
+            {tracks.map(({ id, track, artist, album, artwork_url: artwork, plays, listeners }, i) => (
+              <li key={id}>
+                <button type="button" className="mainstream-track-grid mainstream-track"
+                        disabled={!onOpen} onClick={() => onOpen({ kind: "track", id, title: track, artist, album, artwork })}
+                        aria-label={`Open history for ${track} by ${artist}, ${plays} plays, ${listeners.toLocaleString()} global listeners`}>
+                  <span className="album-rank num" aria-hidden="true">{i + 1}</span>
+                  <AlbumArt album={album || track} src={artwork} size={36} />
+                  <span className="album-meta">
+                    <span className="album-name" title={track}>{track}</span>
+                    <span className="album-artist" title={artist}>{artist}</span>
+                  </span>
+                  <span className="mainstream-plays num">{plays.toLocaleString()}</span>
+                  <span className="mainstream-listeners num" title={`${listeners.toLocaleString()} global Last.fm listeners`}>
+                    {formatCompactCount(listeners)}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </>
+      ) : <div className="empty">None</div>}
+    </section>
+  );
+}
+
+function MainstreamPage({ active, refreshVersion = 0, win = "", onOpen }) {
+  const [result, setResult] = useState(null);
+  const key = `${refreshVersion}|${win}`;
+  useEffect(() => {
+    if (!active) return;
+    let stale = false;
+    fetch(`/api/mainstream?top=15${winQ(win)}`)
+      .then((r) => r.ok ? r.json() : Promise.reject(r.statusText))
+      .then((data) => { if (!stale) setResult({ key, data }); })
+      .catch(() => { if (!stale) setResult({ key, error: true }); });
+    return () => { stale = true; };
+  }, [active, key, win]);
+
+  if (!active) return null;
+  const current = result?.key === key ? result : null;
+  const data = current?.data;
+  const bandsByKey = new Map(data?.bands.map((band) => [band.key, band]));
+  const bands = MAINSTREAM_BANDS.map(([key, label, range]) => ({ ...bandsByKey.get(key), key, label, range }));
+  return (
+    <div className="mainstream-page">
+      <div className="page-intro"><h2 className="page-title">Mainstream</h2></div>
+      <section className="block card">
+        <div className="card-head">
+          <h3 className="card-title" title="Play-weighted median of log₁₀ global Last.fm listeners. 1k listeners = 0, about 3.2M = 100.">Score</h3>
+        </div>
+        {!current ? <ChartLoading height={130} /> : current.error ? <div className="empty" role="alert">Could not load</div>
+          : data.score == null ? <div className="empty">None</div> : (
+            <>
+              <div className="mainstream-score num">{data.score}<span>/100</span></div>
+              <div className="mainstream-scale" aria-hidden="true">
+                <span style={{ "--score": `${data.score}%` }} />
+              </div>
+              <div className="mainstream-scale-labels"><span>niche</span><span>mainstream</span></div>
+              {data.median_listeners != null && (
+                <div className="mainstream-median" title={`${data.median_listeners.toLocaleString()} global Last.fm listeners for the median play`}>
+                  {formatCompactCount(data.median_listeners)} listeners, median play
+                </div>
+              )}
+            </>
+          )}
+      </section>
+      {data?.score != null && (
+        <>
+          <section className="block card">
+            <div className="card-head">
+              <h3 className="card-title" title={`Share of plays with a Last.fm listener count (${data.covered.toLocaleString()} of ${data.plays.toLocaleString()} plays).`}>Listener bands</h3>
+            </div>
+            <div className="mainstream-bands" aria-hidden="true">
+              {bands.map(({ key, pct }) => (
+                <span key={key} className={`mainstream-band-${key}`} style={{ flexGrow: pct }} />
+              ))}
+            </div>
+            <ul className="mainstream-legend" role="list">
+              {bands.map(({ key, label, range, plays, pct }) => (
+                <li key={key} className={`mainstream-band-${key}`} title={`${plays.toLocaleString()} plays`}>
+                  <i aria-hidden="true" />
+                  <span>{label} <span className="mainstream-range">{range}</span></span>
+                  <strong className="num">{pct}%</strong>
+                </li>
+              ))}
+            </ul>
+          </section>
+          {data.by_year.length >= 2 && <MainstreamYears years={data.by_year} />}
+          <div className="grid g-2 mainstream-lists">
+            <MainstreamTracks title="Deep cuts" tracks={data.deep_cuts} onOpen={onOpen} />
+            <MainstreamTracks title="Hits" tracks={data.hits} onOpen={onOpen} />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 Object.assign(window, {
   TrajectoryPage, ListeningMap,
   AudioFeaturesChart, SaturationChart, TagConstellation, AlbumsPage,
-  ForgottenFavoritesPage,
+  ForgottenFavoritesPage, MainstreamPage,
 });
 
 /* ── Seasonal: one tab per season, each a full page of that season's habits (#144) ── */

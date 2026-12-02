@@ -232,6 +232,11 @@ def api_forgotten_favorites(
     )
 
 
+@app.get("/api/mainstream")
+def api_mainstream(top: int = Query(15, ge=1, le=100), window: Optional[str] = _WINDOW):
+    return metrics.mainstream(window=window, top=top)
+
+
 @app.get("/api/tag-graph")
 def api_tag_graph(
     field: str = Query("discogs_styles", pattern="^(discogs_styles|mood_tags|lastfm_tags)$"),
