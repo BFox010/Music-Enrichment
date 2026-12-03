@@ -457,6 +457,40 @@ section.block { margin-bottom: 16px; }
 .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
 .slicer-note { font-size: 12px; color: var(--muted-s); flex-basis: 100%; text-align: center; }
 .slicer-note b { color: var(--text-2); font-weight: 600; }
+/* A timeframe too quiet for the page: a progress ring toward the plays it needs, and a way out. */
+.quiet-card { display: flex; align-items: center; gap: 36px; padding: 40px 44px; max-width: 760px; margin: 12px auto 0;
+  background: radial-gradient(90% 120% at 0% 50%, color-mix(in oklab, var(--accent) 13%, transparent), transparent 60%), var(--panel);
+  animation: quiet-in .5s cubic-bezier(.2,.7,.2,1) both; }
+@keyframes quiet-in { from { opacity: 0; transform: translateY(12px) scale(.985); } }
+.quiet-ring { position: relative; width: 148px; height: 148px; flex-shrink: 0; }
+.quiet-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.quiet-ring circle { fill: none; stroke-width: 7; }
+.quiet-track { stroke: var(--line); }
+.quiet-arc { stroke: var(--accent); stroke-linecap: round; stroke-dasharray: var(--pct) 100;
+  filter: drop-shadow(0 0 6px color-mix(in oklab, var(--accent) 60%, transparent));
+  animation: quiet-arc 1.1s .15s cubic-bezier(.2,.7,.2,1) both; }
+@keyframes quiet-arc { from { stroke-dasharray: 0 100; } }
+.quiet-num { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.quiet-num b { font-family: var(--font-display); font-size: 38px; font-weight: 700; color: var(--text); line-height: 1; }
+.quiet-num span { font-size: 11.5px; color: var(--muted-s); }
+.quiet-body { min-width: 0; }
+.quiet-kicker { font-family: var(--font-mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--accent-2); font-weight: 600; }
+.quiet-title { font-family: var(--font-display); font-size: 26px; font-weight: 700; letter-spacing: -.015em; color: var(--text); margin: 8px 0 8px; line-height: 1.15; }
+.quiet-copy { font-size: 14px; line-height: 1.55; color: var(--text-2); margin: 0 0 18px; max-width: 46ch; }
+.quiet-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.quiet-go { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.quiet-go:hover { color: var(--accent-ink); border-color: transparent; filter: brightness(1.08); }
+.quiet-n { font-weight: 500; opacity: .75; font-size: 12px; }
+.quiet-foot { margin: 16px 0 0; font-size: 12px; color: var(--muted-s); }
+.quiet-link { appearance: none; background: none; border: 0; padding: 0; cursor: pointer; font: inherit; color: var(--accent-2); font-weight: 600; }
+.quiet-link:hover { text-decoration: underline; }
+@media (max-width: 640px) {
+  .quiet-card { flex-direction: column; text-align: center; gap: 22px; padding: 30px 20px; }
+  .quiet-copy { margin-left: auto; margin-right: auto; }
+  .quiet-actions { justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) { .quiet-card, .quiet-arc { animation: none; } }
+
 /* Phone-only timeframe entry point: a floating chip that opens the slicer as a sheet (#59). */
 .tf-chip { display: none; }
 .sheet-scrim { position: fixed; inset: 0; z-index: 9996; display: flex; align-items: flex-end; background: color-mix(in oklab, var(--bg) 60%, transparent); backdrop-filter: blur(4px); animation: fadein .16s ease; }
@@ -467,8 +501,6 @@ section.block { margin-bottom: 16px; }
              appearance: none; cursor: pointer; font-family: var(--font-body); font-size: 13px; font-weight: 600; color: var(--accent-ink);
              background: var(--accent); border: 0; border-radius: var(--radius-pill); padding: 10px 15px; box-shadow: 0 10px 30px -8px rgba(0,0,0,.8); }
   .tf-chip svg { width: 15px; height: 15px; }
-  /* still tappable on pages that ignore the range, so the sheet can say why */
-  .tf-chip.ignored { background: var(--panel-hi); color: var(--text-2); border: var(--card-border); }
 }
 
 /* ============================================================

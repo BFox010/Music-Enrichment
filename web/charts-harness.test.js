@@ -211,7 +211,6 @@ test("without known years the Listening Map learns them first", async () => {
 
 test("timeframe changes to empty clear every previous chart series", async () => {
   const cases = [
-    ["TimelineChart", []],
     ["ListeningMap", { years: [], calendar: [], hour_weekday: [] }],
     ["AudioFeaturesChart", { scatter: [], histograms: {} }],
     ["TagConstellation", { nodes: [], edges: [] }],
@@ -231,6 +230,21 @@ test("timeframe changes to empty clear every previous chart series", async () =>
     } finally {
       await TestRenderer.act(async () => renderer.unmount());
     }
+  }
+});
+
+test("the timeline keeps the full history and draws the timeframe as a band", async () => {
+  const realm = makeRealm();
+  const { ctx, rec } = realm;
+  ctx.echarts = ctx.echartsStub;
+  const renderer = await mount(realm, "TimelineChart", { win: "2024", winLabel: "Last year" });
+  try {
+    assert.ok(await waitFor(() => rec.instances.some((i) => i.latest?.series.length)));
+    assert.ok(rec.fetches.every((u) => !String(u).includes("window=")), "never asks for a cropped history");
+    const band = rec.instances[0].latest.series.find((x) => x.id === "window");
+    assert.ok(band && band.data.some((v) => v === 1), "the window's periods are shaded");
+  } finally {
+    await TestRenderer.act(async () => renderer.unmount());
   }
 });
 

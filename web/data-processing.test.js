@@ -508,3 +508,52 @@ test("rollSelection drops the oldest pick and adds the next one down, wrapping a
   assert.deepEqual(rollSelection(ranked, new Set(ranked)), ranked);
   assert.deepEqual(rollSelection(ranked, new Set(["Gone"])), []);
 });
+
+
+test("windowSpan turns each window form into calendar dates", () => {
+  assert.equal(windowSpan(""), null);
+  assert.deepEqual(windowSpan("2025"), { from: "2025-01-01", to: "2025-12-31" });
+  assert.deepEqual(windowSpan("2024-02"), { from: "2024-02-01", to: "2024-02-29" });
+  assert.deepEqual(windowSpan("2026-winter"), { from: "2025-12-01", to: "2026-02-28" });
+  assert.deepEqual(windowSpan("2026-fall"), { from: "2026-09-01", to: "2026-11-30" });
+  assert.deepEqual(windowSpan("2026-11-30:2026-12-06"), { from: "2026-11-30", to: "2026-12-06" });
+});
+
+test("spanIndexes finds the periods a span overlaps", () => {
+  const years = ["2023", "2024", "2025", "2026"];
+  assert.deepEqual(spanIndexes(years, windowSpan("2026-winter")), [2, 3]);
+  assert.deepEqual(spanIndexes(years, windowSpan("2024-06")), [1, 1]);
+  assert.equal(spanIndexes(years, windowSpan("2030")), null);
+  const months = ["2026-10", "2026-11", "2026-12"];
+  assert.deepEqual(spanIndexes(months, windowSpan("2026-11-30:2026-12-06")), [1, 2]);
+  assert.equal(spanIndexes(months, null), null);
+});
+
+test("chapterForSpan picks the chapter a window ends in, else the one before", () => {
+  const chapters = [
+    { id: "2026-summer", start: "2026-06", end: "2026-08" },
+    { id: "2026-fall", start: "2026-09", end: "2026-11" },
+  ];
+  assert.equal(chapterForSpan(chapters, windowSpan("2026-07")).id, "2026-summer");
+  assert.equal(chapterForSpan(chapters, windowSpan("2026-12")).id, "2026-fall", "no winter chapter yet");
+  assert.equal(chapterForSpan(chapters, windowSpan("2019")), null);
+});
+
+test("quietSuggestion tries the last period, then only wider windows", () => {
+  const counts = { week_this: 0, week_last: 40, month_this: 3, month_last: 900, season_this: 3, year_this: 5000 };
+  assert.equal(quietSuggestion("week_this", counts, 25), "week_last");
+  assert.equal(quietSuggestion("month_this", counts, 25), "month_last");
+  assert.equal(quietSuggestion("month_this", counts, 1000), "year_this");
+  assert.equal(quietSuggestion("season_this", { season_last: 10 }, 25), "all");
+  assert.equal(quietSuggestion("week_last", counts, 25), "month_last", "never narrower than the window");
+});
+
+test("cubeWindowCounts counts every scrobble per timeframe, matched or not", () => {
+  const tf = new Uint8Array([TF_BITS.month_this | TF_BITS.year_this, TF_BITS.year_this, 0]);
+  const counts = cubeWindowCounts({ n: 3, tf, track: new Int32Array([-1, 0, 0]) });
+  assert.equal(counts.all, 3);
+  assert.equal(counts.year_this, 2);
+  assert.equal(counts.month_this, 1, "an unmatched scrobble still counts");
+  assert.equal(counts.week_this, 0);
+  assert.equal(cubeWindowCounts(null), null);
+});
