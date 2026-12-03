@@ -939,25 +939,26 @@ _TAG_GRAPH_FIELDS: frozenset[str] = frozenset(
 )
 
 
-def forgotten_favorites(
-    top: int = 30, min_peak: int = 5, recent_years: int = 2,
-    window: Optional[str] = None,
-) -> list[dict]:
-    """Tracks whose best calendar year (later on a tie) has ``>= min_peak`` plays,
-    falls before the recent window, and is at least twice the window's plays.
+FF_PRESETS = {
+    # key: (label, min_peak, recent_years, focus)
+    "drifted": ("Recently drifted", 5, 1, 0.0),
+    "forgotten": ("Forgotten", 5, 2, 0.0),
+    "gone": ("Long gone", 10, 3, 0.0),
+    "obsessions": ("One-year obsessions", 5, 2, 0.7),
+}
+FF_PEAK_OPTS = (3, 5, 10, 20)
+FF_WINDOW_OPTS = (1, 2, 3, 5)
 
-    The recent period ends at the full history's latest scrobble year.
-    ``window`` restricts counted plays without moving that anchor. Score is
-    ``peak_plays / max(recent_plays, 1)``, sorted by score then peak plays.
-    ``silence_days`` runs to ``as_of``; keep the page's stated rule in sync.
-    """
+
+def _ff_collect(window: Optional[str]) -> Optional[dict[str, Any]]:
+    """Per-track yearly plays and labels for ``window``; None with no dated plays."""
     from datetime import date
 
     snap = get_snapshot()
     scrobbles = snap.scrobbles
     matches = window_predicate(window)
     if not scrobbles:
-        return []
+        return None
 
     def _key(obj: dict) -> str:
         a = (obj.get("artist_normalized") or obj.get("artist") or "").lower().strip()
@@ -996,33 +997,61 @@ def forgotten_favorites(
             k, {"artist": s.get("artist") or "", "track": s.get("track") or ""}
         )
 
-    all_years = sorted({y for c in yearly.values() for y in c})
-    if not all_years:
-        return []
+    if not any(yearly.values()):
+        return None
     max_year = max(int(s["year"]) for s in scrobbles if s.get("year") is not None)
-    recent_start = max_year - recent_years + 1
     as_of = _day(max((s.get("scrobbled_at") or "" for s in scrobbles
                       if s.get("year") is not None), default=""))
+    return {"yearly": yearly, "last_stamp": last_stamp, "labels": scrobble_labels,
+            "info": track_info, "covers": covers, "max_year": max_year, "as_of": as_of,
+            "day": _day}
+
+
+def _ff_match(by_year: Counter, min_peak: int, recent_start: int, max_year: int,
+              focus: float) -> Optional[tuple[int, int, int, float]]:
+    """(peak_year, peak_plays, recent_plays, ratio) if the track qualifies."""
+    # Break ties on the year: bare dict order follows the scrobble file's order.
+    peak_year = max(by_year, key=lambda y: (by_year[y], y))
+    peak_plays = by_year[peak_year]
+    if peak_plays < min_peak or peak_year >= recent_start:
+        return None  # too few plays, or peaked in the recent window
+    if focus and peak_plays < focus * sum(by_year.values()):
+        return None
+    recent_plays = sum(by_year.get(y, 0) for y in range(recent_start, max_year + 1))
+    ratio = peak_plays / max(recent_plays, 1)
+    if ratio < 2.0:
+        return None  # unrounded: round() would let 1.995 through
+    return peak_year, peak_plays, recent_plays, ratio
+
+
+def forgotten_favorites(
+    top: int = 30, min_peak: int = 5, recent_years: int = 2,
+    window: Optional[str] = None, focus: float = 0.0,
+) -> list[dict]:
+    """Tracks whose best year (later on a tie) has ``>= min_peak`` plays, falls
+    before the recent window, and is at least twice the window's plays; with
+    ``focus`` (0-1) the peak year must also hold that share of all its plays.
+
+    The window ends at the full history's last scrobble year; ``window`` limits
+    counted plays without moving it. Sorted by peak/max(recent, 1), then peak.
+    Keep the page's stated rule in sync.
+    """
+    c = _ff_collect(window)
+    if c is None:
+        return []
+    max_year, as_of, _day = c["max_year"], c["as_of"], c["day"]
+    recent_start = max_year - recent_years + 1
 
     result: list[dict] = []
-    for key, by_year in yearly.items():
-        # Break ties on the year: bare dict order follows the scrobble file's order.
-        peak_year = max(by_year, key=lambda y: (by_year[y], y))
-        peak_plays = by_year[peak_year]
-        if peak_plays < min_peak:
+    for key, by_year in c["yearly"].items():
+        hit = _ff_match(by_year, min_peak, recent_start, max_year, focus)
+        if hit is None:
             continue
-        if peak_year >= recent_start:
-            continue  # peaked in the recent window — not forgotten
-
-        recent_plays = sum(by_year.get(y, 0) for y in range(recent_start, max_year + 1))
-        ratio = peak_plays / max(recent_plays, 1)
-        if ratio < 2.0:
-            continue  # unrounded: round() would let 1.995 through
-
+        peak_year, peak_plays, recent_plays, ratio = hit
         last_heard = max(y for y in by_year if by_year[y] > 0)
-        last_day = _day(last_stamp.get(key, ""))
-        info = track_info.get(key, {})
-        label = scrobble_labels.get(key, {})
+        last_day = _day(c["last_stamp"].get(key, ""))
+        info = c["info"].get(key, {})
+        label = c["labels"].get(key, {})
         artist = (info.get("artist") or label.get("artist") or "").strip()
         track = (info.get("track") or label.get("track") or "").strip()
         if not artist and not track:
@@ -1032,7 +1061,7 @@ def forgotten_favorites(
                 "id": info.get("canonical_track_id"),  # opens the detail view (#140)
                 "artist": artist,
                 "track": track,
-                "artwork_url": info.get("artwork_url") or covers.get(_album_id(info)),
+                "artwork_url": info.get("artwork_url") or c["covers"].get(_album_id(info)),
                 "release_year": info.get("release_year"),
                 "genres": (info.get("genres") or [])[:2],
                 "moods": (info.get("mood_tags") or [])[:2],
@@ -1047,12 +1076,38 @@ def forgotten_favorites(
                 "recent_start": recent_start,
                 "recent_end": max_year,
                 "as_of": as_of.isoformat() if as_of else None,
-                "sparkline": [[y, c] for y, c in sorted(by_year.items())],
+                "sparkline": [[y, n] for y, n in sorted(by_year.items())],
             }
         )
 
     result.sort(key=lambda x: (-x["score"], -x["peak_plays"]))
     return result[:top]
+
+
+def forgotten_counts(window: Optional[str] = None) -> dict[str, Any]:
+    """How many tracks each preset and each (min_peak, recent_years) pair finds.
+
+    Counts skip the blank-label check forgotten_favorites applies, which only
+    drops rows with neither artist nor track.
+    """
+    c = _ff_collect(window)
+
+    def _count(min_peak: int, recent_years: int, focus: float = 0.0) -> int:
+        if c is None:
+            return 0
+        start = c["max_year"] - recent_years + 1
+        return sum(1 for by_year in c["yearly"].values()
+                   if _ff_match(by_year, min_peak, start, c["max_year"], focus))
+
+    return {
+        "presets": [
+            {"key": k, "label": label, "min_peak": p, "recent_years": r, "focus": f,
+             "count": _count(p, r, f)}
+            for k, (label, p, r, f) in FF_PRESETS.items()
+        ],
+        "grid": [{"min_peak": p, "recent_years": r, "count": _count(p, r)}
+                 for p in FF_PEAK_OPTS for r in FF_WINDOW_OPTS],
+    }
 
 
 def _album_covers(snapshot: Snapshot) -> dict[str, str]:

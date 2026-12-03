@@ -1077,7 +1077,54 @@ button.sstat.map-busy { appearance: none; background: none; border: 0; padding: 
 /* ============================================================
    Forgotten Favorites
    ============================================================ */
-.ff-list { display: flex; flex-direction: column; }
+.ff-controls { margin-bottom: 16px; }
+.ff-control-row {
+  display: grid; grid-template-columns: minmax(0, 660px) max-content;
+  align-items: center; gap: 8px;
+}
+.ff-presets, .ff-options {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-radius: var(--radius);
+}
+.ff-presets button, .ff-options button {
+  min-width: 0; min-height: 40px; padding: 6px 8px; border-radius: var(--radius-sm);
+  display: flex; align-items: center; justify-content: space-between; gap: 5px;
+  text-align: left; white-space: normal; overflow-wrap: anywhere; line-height: 1.25;
+}
+.ff-presets button:not([aria-pressed="true"]):hover,
+.ff-options button:not([aria-pressed="true"]):hover { background: var(--panel-2); }
+.ff-count {
+  flex: 0 0 auto; padding: 2px 5px; border-radius: var(--radius-sm);
+  font: 600 11px var(--font-mono); color: var(--text-2);
+  background: color-mix(in oklab, currentColor 10%, transparent);
+}
+.ff-controls [aria-pressed="true"] .ff-count { color: inherit; }
+.ff-custom-toggle {
+  min-height: 36px; padding: 6px 10px; cursor: pointer; border: var(--card-border);
+  border-radius: var(--radius-sm); background: var(--panel); color: var(--text-2);
+  font: 600 12.5px var(--font-body);
+}
+.ff-custom-toggle:hover, .ff-custom-toggle[aria-expanded="true"] { background: var(--panel-2); }
+.ff-custom-toggle[aria-current="true"] { border-color: var(--accent); color: var(--accent); }
+.ff-custom-toggle span { margin-left: 3px; }
+.ff-custom {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
+  max-width: 760px; margin-top: 8px; padding: 12px; background: var(--panel);
+  border: var(--card-border); border-radius: var(--radius);
+}
+.ff-custom[hidden] { display: none; }
+.ff-lever-label {
+  display: block; margin-bottom: 6px; font: 600 10.5px var(--font-mono);
+  color: var(--muted-s); letter-spacing: .1em; text-transform: uppercase;
+}
+.ff-options button { flex-direction: column; justify-content: center; text-align: center; padding: 6px 2px; }
+.ff-rule { margin: 10px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--text-2); }
+.ff-controls button:focus-visible, .ff-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ff-more { min-height: 36px; }
+
+.ff-list {
+  display: flex; flex-direction: column;
+  animation: s-rise .6s cubic-bezier(.2,.7,.2,1) both;
+}
 .ff-row {
   display: grid;
   grid-template-columns: 28px 42px 1fr 140px 76px;
@@ -1110,7 +1157,7 @@ button.sstat.map-busy { appearance: none; background: none; border: 0; padding: 
 .ff-tag {
   font-size: 11px; color: var(--muted-s); background: var(--panel-2);
   border: 1px solid var(--line-soft); border-radius: var(--radius-pill);
-  padding: 2px 8px; text-transform: capitalize;
+  padding: 2px 8px; text-transform: capitalize; min-width: 0; overflow-wrap: anywhere;
 }
 /* ── Mood tint: one recipe, every mood-chip surface ──
    `--mood` is set per element from MOOD_COLORS (charts.jsx). Kept as a single
@@ -1143,7 +1190,7 @@ button.sstat.map-busy { appearance: none; background: none; border: 0; padding: 
 .ff-drop-lab { display: flex; gap: 14px; font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .06em; color: var(--faint); }
 
 /* One-line key matching the sparkline colours. */
-.ff-key { display: flex; gap: 16px; margin: 0 0 12px; font-size: 11.5px; color: var(--muted-s); }
+.ff-key { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 12px; font-size: 11.5px; color: var(--muted-s); }
 .ff-key span { display: inline-flex; align-items: center; gap: 6px; }
 .ff-key i { display: inline-block; width: 8px; height: 12px; border-radius: 2px; }
 .ff-key-peak { background: var(--accent); }
@@ -1155,8 +1202,17 @@ button.sstat.map-busy { appearance: none; background: none; border: 0; padding: 
 }
 @media (max-width: 768px) {
   /* The sparkline moves under the track info instead of disappearing. */
-  .ff-row { grid-template-columns: 22px 42px 1fr auto; grid-template-areas: "rank art info drop" ". . spark spark"; gap: 6px 10px; }
+  .ff-row { grid-template-columns: 22px 42px minmax(0, 1fr) auto; grid-template-areas: "rank art info drop" ". . spark spark"; gap: 6px 10px; }
   .ff-then { font-size: 19px; }
+}
+@media (max-width: 640px) {
+  .ff-control-row, .ff-custom { grid-template-columns: minmax(0, 1fr); }
+  .ff-custom-toggle { justify-self: start; }
+  .ff-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ff-list, .ff-results .echart-loading { animation: none; }
+  .ff-controls button, .ff-row { transition: none; }
 }
 
 /* Mainstream */

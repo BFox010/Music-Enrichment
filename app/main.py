@@ -249,11 +249,17 @@ def api_forgotten_favorites(
     top: int = Query(30, ge=1, le=200),
     min_peak: int = Query(5, ge=1, le=100),
     recent_years: int = Query(2, ge=1, le=5),
+    focus: float = Query(0.0, ge=0.0, le=1.0),
     window: Optional[str] = _WINDOW,
 ):
     return metrics.forgotten_favorites(
-        top=top, min_peak=min_peak, recent_years=recent_years, window=window,
+        top=top, min_peak=min_peak, recent_years=recent_years, window=window, focus=focus,
     )
+
+
+@app.get("/api/forgotten-favorites/counts")
+def api_forgotten_counts(window: Optional[str] = _WINDOW):
+    return metrics.forgotten_counts(window=window)
 
 
 @app.get("/api/mainstream")
