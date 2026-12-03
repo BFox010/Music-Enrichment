@@ -1967,56 +1967,115 @@ function MainstreamYears({ years }) {
   );
 }
 
-function MainstreamTracks({ title, tracks, onOpen }) {
+function MainstreamTracks({ band, title, initialTracks, initialTotal, win, onOpen }) {
+  const scrollRef = useRef(null);
+  const sentinelRef = useRef(null);
+  const [page, setPage] = useState(() => ({ tracks: initialTracks, total: initialTotal, status: "idle" }));
+  const { tracks, total, status } = page;
+  const offset = tracks.length;
+  const hasMore = offset < total;
+  const canObserve = typeof IntersectionObserver !== "undefined";
+
+  useEffect(() => {
+    if (!hasMore || !canObserve || status !== "idle") return;
+    let observing = true;
+    const observer = new IntersectionObserver((entries) => {
+      if (observing && entries.some((entry) => entry.isIntersecting)) {
+        setPage((previous) => ({ ...previous, status: "loading" }));
+      }
+    }, { root: scrollRef.current, rootMargin: "0px 0px 120px 0px" });
+    observer.observe(sentinelRef.current);
+    return () => {
+      observing = false;
+      observer.disconnect();
+    };
+  }, [hasMore, canObserve, status]);
+
+  useEffect(() => {
+    if (status !== "loading") return;
+    let stale = false;
+    fetch(`/api/mainstream/tracks?band=${band}&offset=${offset}&limit=30${winQ(win)}`)
+      .then((r) => r.ok ? r.json() : Promise.reject(r.statusText))
+      .then(({ items, total }) => {
+        if (stale) return;
+        setPage((previous) => ({
+          tracks: [...previous.tracks, ...items],
+          total,
+          status: items.length === 0 && offset < total ? "error" : "idle",
+        }));
+      })
+      .catch(() => {
+        if (!stale) setPage((previous) => ({ ...previous, status: "error" }));
+      });
+    return () => { stale = true; };
+  }, [band, offset, status, win]);
+
   return (
     <section className="card">
-      <div className="card-head"><h3 className="card-title">{title}</h3></div>
-      {tracks.length ? (
-        <>
-          <div className="mainstream-track-grid mainstream-track-labels" aria-hidden="true">
-            <span>Plays</span><span title="Global Last.fm listeners">Listeners</span>
+      <div className="card-head">
+        <h3 className="card-title">{title}</h3>
+        <span className="card-meta num" title="Total tracks">{total.toLocaleString()}</span>
+      </div>
+      <div ref={scrollRef} className="mainstream-track-scroll" role="region" aria-label={title}
+           tabIndex={tracks.length || hasMore ? 0 : undefined}>
+        {tracks.length ? (
+          <>
+            <div className="mainstream-track-grid mainstream-track-labels" aria-hidden="true">
+              <span>Plays</span><span title="Global Last.fm listeners">Listeners</span>
+            </div>
+            <ol className="mainstream-tracks" role="list">
+              {tracks.map(({ id, track, artist, album, artwork_url: artwork, plays, listeners }, i) => (
+                <li key={id}>
+                  <button type="button" className="mainstream-track-grid mainstream-track"
+                          disabled={!onOpen} onClick={() => onOpen({ kind: "track", id, title: track, artist, album, artwork })}
+                          aria-label={`Open history for ${track} by ${artist}, ${plays} plays, ${listeners.toLocaleString()} global listeners`}>
+                    <span className="album-rank num" aria-hidden="true">{i + 1}</span>
+                    <AlbumArt album={album || track} src={artwork || artSrc(artist, track)} size={36} />
+                    <span className="album-meta">
+                      <span className="album-name" title={track}>{track}</span>
+                      <span className="album-artist" title={artist}>{artist}</span>
+                    </span>
+                    <span className="mainstream-plays num">{plays.toLocaleString()}</span>
+                    <span className="mainstream-listeners num" title={`${listeners.toLocaleString()} global Last.fm listeners`}>
+                      {formatCompactCount(listeners)}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </>
+        ) : !hasMore && <div className="empty">None</div>}
+        {hasMore && (
+          <div ref={sentinelRef} className="mainstream-track-tail">
+            <div role="status">{status === "loading" && <ChartLoading height={36} />}</div>
+            {status !== "loading" && (status === "error" || !canObserve) && (
+              <button type="button" className="btn" onClick={() => setPage((previous) => ({ ...previous, status: "loading" }))}>
+                {status === "error" ? "Retry" : "Load more"}
+              </button>
+            )}
           </div>
-          <ol className="mainstream-tracks" role="list">
-            {tracks.map(({ id, track, artist, album, artwork_url: artwork, plays, listeners }, i) => (
-              <li key={id}>
-                <button type="button" className="mainstream-track-grid mainstream-track"
-                        disabled={!onOpen} onClick={() => onOpen({ kind: "track", id, title: track, artist, album, artwork })}
-                        aria-label={`Open history for ${track} by ${artist}, ${plays} plays, ${listeners.toLocaleString()} global listeners`}>
-                  <span className="album-rank num" aria-hidden="true">{i + 1}</span>
-                  <AlbumArt album={album || track} src={artwork || artSrc(artist, track)} size={36} />
-                  <span className="album-meta">
-                    <span className="album-name" title={track}>{track}</span>
-                    <span className="album-artist" title={artist}>{artist}</span>
-                  </span>
-                  <span className="mainstream-plays num">{plays.toLocaleString()}</span>
-                  <span className="mainstream-listeners num" title={`${listeners.toLocaleString()} global Last.fm listeners`}>
-                    {formatCompactCount(listeners)}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ol>
-        </>
-      ) : <div className="empty">None</div>}
+        )}
+      </div>
     </section>
   );
 }
 
 function MainstreamPage({ active, refreshVersion = 0, win = "", onOpen }) {
-  const [result, setResult] = useState(null);
-  const key = `${refreshVersion}|${win}`;
+  if (!active) return null;
+  return <MainstreamWindow key={`${refreshVersion}|${win}`} win={win} onOpen={onOpen} />;
+}
+
+function MainstreamWindow({ win, onOpen }) {
+  const [current, setCurrent] = useState(null);
   useEffect(() => {
-    if (!active) return;
     let stale = false;
     fetch(`/api/mainstream?top=15${winQ(win)}`)
       .then((r) => r.ok ? r.json() : Promise.reject(r.statusText))
-      .then((data) => { if (!stale) setResult({ key, data }); })
-      .catch(() => { if (!stale) setResult({ key, error: true }); });
+      .then((data) => { if (!stale) setCurrent({ data }); })
+      .catch(() => { if (!stale) setCurrent({ error: true }); });
     return () => { stale = true; };
-  }, [active, key, win]);
+  }, [win]);
 
-  if (!active) return null;
-  const current = result?.key === key ? result : null;
   const data = current?.data;
   const bandsByKey = new Map(data?.bands.map((band) => [band.key, band]));
   const bands = MAINSTREAM_BANDS.map(([key, label, range]) => ({ ...bandsByKey.get(key), key, label, range }));
@@ -2066,8 +2125,10 @@ function MainstreamPage({ active, refreshVersion = 0, win = "", onOpen }) {
           </section>
           {data.by_year.length >= 2 && <MainstreamYears years={data.by_year} />}
           <div className="grid g-2 mainstream-lists">
-            <MainstreamTracks title="Deep cuts" tracks={data.deep_cuts} onOpen={onOpen} />
-            <MainstreamTracks title="Hits" tracks={data.hits} onOpen={onOpen} />
+            <MainstreamTracks band="deep" title="Deep cuts" initialTracks={data.deep_cuts}
+                              initialTotal={data.deep_total} win={win} onOpen={onOpen} />
+            <MainstreamTracks band="hit" title="Hits" initialTracks={data.hits}
+                              initialTotal={data.hits_total} win={win} onOpen={onOpen} />
           </div>
         </>
       )}
