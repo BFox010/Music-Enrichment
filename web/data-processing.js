@@ -822,3 +822,69 @@ function quietSuggestion(tf, counts, min) {
   const order = [sibling, ..._TF_ORDER.filter((k) => width(k) > width(tf))];
   return order.find((k) => k && (k === "all" || (counts[k] || 0) >= min)) || "all";
 }
+
+
+/* The browser's IANA zone ("America/Chicago"), sent as `tz` so the server buckets hours and
+   dates in local time. "" when the runtime can't say; the server then stays in UTC. */
+function localZone() {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { return ""; }
+}
+
+/* 0–23 (or a fractional hour, any value; wrapped) as "9pm", "12am", "6:30am". */
+function hourLabel(h) {
+  const m = Math.round((((h % 24) + 24) % 24) * 60) % 1440;
+  const hh = Math.floor(m / 60), mm = m % 60;
+  const h12 = hh % 12 || 12;
+  return `${h12}${mm ? ":" + String(mm).padStart(2, "0") : ""}${hh < 12 ? "am" : "pm"}`;
+}
+
+/* Headline for when someone listens, from /api/listening-story `dayparts`
+   ({ night 0–5, morning 6–11, afternoon 12–17, evening 18–23 }). */
+const DAYPART_TITLES = {
+  night: "You're a night owl", morning: "You're an early listener",
+  afternoon: "You're an afternoon listener", evening: "You're an evening listener",
+};
+const DAYPART_SPANS = { night: "midnight and 6am", morning: "6am and noon", afternoon: "noon and 6pm", evening: "6pm and midnight" };
+function daypartHeadline(dayparts) {
+  const parts = Object.entries(dayparts || {}).filter(([k]) => DAYPART_TITLES[k]);
+  const total = parts.reduce((s, [, n]) => s + n, 0);
+  if (!total) return null;
+  const [key, n] = parts.sort((a, b) => b[1] - a[1])[0];
+  return { key, title: DAYPART_TITLES[key], share: n / total, span: DAYPART_SPANS[key] };
+}
+
+/* Signed shortest distance from hour a to hour b on a 24-hour clock, in hours (-12, 12]. */
+function hourShift(a, b) {
+  let d = ((b - a) % 24 + 24) % 24;
+  if (d > 12) d -= 24;
+  return d;
+}
+
+/* How the usual listening hour moved across `routine` rows ({ year, mean_hour|null }), first to
+   last known; null with fewer than two known years or a move under an hour. */
+function routineShift(routine) {
+  const known = (routine || []).filter((r) => r.mean_hour != null);
+  if (known.length < 2) return null;
+  const a = known[0], b = known[known.length - 1];
+  const hours = hourShift(a.mean_hour, b.mean_hour);
+  if (Math.abs(hours) < 1) return null;
+  return { from: a, to: b, hours, later: hours > 0 };
+}
+
+/* Minutes as "45 min", "2h 10m". */
+function fmtMinutes(min) {
+  const m = Math.round(min);
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)}h${m % 60 ? " " + (m % 60) + "m" : ""}`;
+}
+
+/* Hours (0–24, or null) laid out so each step takes the short way round the clock: 23 then 1
+   gives 23, 25. Nulls stay null and don't break the chain. */
+function unwrapHours(hours) {
+  let prev = null;
+  return hours.map((h) => {
+    if (h == null) return null;
+    prev = prev == null ? h : prev + hourShift(prev, h);
+    return prev;
+  });
+}

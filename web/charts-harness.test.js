@@ -32,6 +32,16 @@ const COMPONENTS = ["ListeningMap", "AudioFeaturesChart", "SaturationChart", "Ta
 // One API response per endpoint, shaped like app.main's.
 const API = {
   "/api/time-of-day": { years: [2024], calendar: [["2024-03-01", 4]], hour_weekday: [[12, 0, 3]] },
+  "/api/listening-story": {
+    plays: 4, days_active: 1, first_date: "2024-03-01", last_date: "2024-03-01",
+    hours: Array.from({ length: 24 }, (_, h) => (h === 21 ? 4 : 0)),
+    dayparts: { night: 0, morning: 0, afternoon: 0, evening: 4 }, weekend_share: 0,
+    streaks: { longest: { days: 1, start: "2024-03-01", end: "2024-03-01" }, current: { days: 1, through: "2024-03-01" } },
+    busiest_day: { date: "2024-03-01", plays: 4, top_artist: "A", top_track: null },
+    routine: [{ year: 2023, plays: 60, peak_hour: 16, mean_hour: 16.2, night_share: 0 },
+      { year: 2024, plays: 80, peak_hour: 21, mean_hour: 21.4, night_share: 0.1 }],
+    sessions: { count: 1, median_minutes: 12, median_plays: 4, buckets: [{ label: "<15m", count: 1 }], longest: null },
+  },
   "/api/audio-features": {
     scatter: [{ artist: "A", track: "T", energy: 0.5, valence: 0.4, play_count: 3 }],
     histograms: { energy: [{ bin_start: 0.0, count: 2 }] },
@@ -106,7 +116,7 @@ function makeRealm() {
         options: [],
         setOption(o) { this.options.push(o); this.latest = o; },
         clear() { this.latest = null; },
-        resize() {}, dispose() {}, on() {},
+        resize() {}, dispose() { this.latest = null; }, on() {}, off() {},
         getWidth: () => 800, getHeight: () => 400,
         getModel: () => ({ getSeriesByIndex: () => null }),
       };
@@ -187,13 +197,26 @@ test("a failed ECharts download is announced once and nothing polls", async () =
   }
 });
 
-// #120: the year-less request only learned the year list, which the dashboard
-// already has from the loaded scrobbles.
+test("the Listening Map leads with a headline, records and the routine shift", async () => {
+  const realm = makeRealm();
+  realm.ctx.echarts = realm.ctx.echartsStub;
+  const renderer = await mount(realm, "ListeningMap", { knownYears: [2024] });
+  try {
+    const text = (cls) => renderer.root.findAllByProps({ className: cls }).map((n) => n.children.join(""));
+    assert.deepEqual(text("season-headline"), ["You're an evening listener"]);
+    assert.ok(text("card-title").includes("You've moved later"));
+    assert.equal(renderer.root.findAll((n) => typeof n.props.className === "string" && n.props.className.startsWith("day-bar")).length, 24);
+  } finally {
+    await TestRenderer.act(async () => renderer.unmount());
+  }
+});
+
+// The dashboard already knows the years from the loaded scrobbles: no year-less request.
 test("the Listening Map asks for the latest known year directly", async () => {
   const realm = makeRealm();
   const renderer = await mount(realm, "ListeningMap", { knownYears: [2023, 2024] });
   try {
-    assert.deepEqual(realm.rec.fetches, ["/api/time-of-day?year=2024"]);
+    assert.deepEqual(realm.rec.fetches.filter((u) => u.startsWith("/api/time-of-day")).map((u) => u.replace(/[?&]tz=[^&]*/, "")), ["/api/time-of-day?year=2024"]);
   } finally {
     await TestRenderer.act(async () => renderer.unmount());
   }
@@ -203,7 +226,7 @@ test("without known years the Listening Map learns them first", async () => {
   const realm = makeRealm();
   const renderer = await mount(realm, "ListeningMap");
   try {
-    assert.deepEqual(realm.rec.fetches, ["/api/time-of-day", "/api/time-of-day?year=2024"]);
+    assert.deepEqual(realm.rec.fetches.filter((u) => u.startsWith("/api/time-of-day")).map((u) => u.replace(/[?&]tz=[^&]*/, "")), ["/api/time-of-day", "/api/time-of-day?year=2024"]);
   } finally {
     await TestRenderer.act(async () => renderer.unmount());
   }
@@ -266,7 +289,7 @@ test("the listening calendar recomputes orientation, cell size and height on con
     await TestRenderer.act(async () => realm.rec.observers.get(el)());
     assert.equal(calendar.latest.calendar[0].orient, "horizontal");
     assert.equal(calendar.latest.calendar[0].cellSize[0], 10);
-    assert.equal(realm.rec.fetches.length, 1);
+    assert.equal(realm.rec.fetches.filter((u) => u.startsWith("/api/time-of-day")).length, 1);
   } finally {
     await TestRenderer.act(async () => renderer.unmount());
   }
