@@ -971,25 +971,25 @@ function App() {
         </div>
 
         {/* ── PAGE: Track Explorer ────────────────────────────────── */}
-        <div style={{ display: on("explorer") ? "" : "none" }}>
-          <FilterBar filters={filters} onRemove={removeFilter} onClear={clearFilters} sort={sort} onSort={setSort} onToggle={setFilter} onRange={setFilterValue} decades={explorerRanges.decades} years={explorerRanges.years} curYear={ANCHOR.curYear} />
+        <div className="explorer-page" style={{ display: on("explorer") ? "" : "none" }}>
           <section className="block">
-            <div className="card">
-              <div className="card-head">
+            <div className="card explorer-card">
+              <div className="card-head explorer-head">
                 <h3 className="card-title">Track explorer</h3>
                 <div className="explorer-actions">
-                  <button className="icon-btn" onClick={() => { setSort("shuffle"); setShuffleSeed((s) => s + 1); }} title="Shuffle tracks">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M16 3h5v5" /><path d="M4 20L21 3" /><path d="M21 16v5h-5" /><path d="M15 15l6 6" /><path d="M4 4l5 5" /></svg>
+                  <button type="button" className="icon-btn" onClick={() => { setSort("shuffle"); setShuffleSeed((s) => s + 1); }} title="Shuffle tracks">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M16 3h5v5" /><path d="M4 20L21 3" /><path d="M21 16v5h-5" /><path d="M15 15l6 6" /><path d="M4 4l5 5" /></svg>
                     Shuffle
                   </button>
-                  <button className="icon-btn" onClick={() => setInfoOpen(true)} title="What do these mean?" aria-label="Legend">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="9" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>
+                  <button type="button" className="icon-btn" onClick={() => setInfoOpen(true)} aria-haspopup="dialog">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>
                     Legend
                   </button>
-                  <span className="card-meta">{nf(sorted.length)} tracks</span>
                 </div>
               </div>
-              <TrackTable rows={sorted} sort={sort} onSort={toggleSort} onPickArtist={(a) => setFilter("artist", a)} playOf={playOf} timeframe={timeframe} onOpen={setDetail} />
+              <ExplorerSummary rows={filtered} curYear={ANCHOR.curYear} />
+              <FilterBar filters={filters} onRemove={removeFilter} onClear={clearFilters} sort={sort} onSort={setSort} onToggle={setFilter} onRange={setFilterValue} decades={explorerRanges.decades} years={explorerRanges.years} curYear={ANCHOR.curYear} />
+              <TrackTable rows={sorted} sort={sort} onSort={toggleSort} artistFilter={filters.artist} onPickArtist={(a) => setFilter("artist", a)} playOf={playOf} onOpen={setDetail} active={on("explorer")} />
             </div>
           </section>
         </div>
@@ -1010,52 +1010,16 @@ function App() {
         {detail && <DetailSheet key={detail.kind + ":" + detail.id} target={detail} onClose={closeDetail} />}
 
         {infoOpen && ReactDOM.createPortal(
-          <div className="modal-scrim" onClick={() => setInfoOpen(false)}>
-            <div className="modal" ref={infoRef} role="dialog" aria-modal="true" aria-labelledby="legend-title" tabIndex={-1}
+          <div className="modal-scrim explorer-legend-scrim" onClick={() => setInfoOpen(false)}>
+            <div className="modal explorer-legend-dialog" ref={infoRef} role="dialog" aria-modal="true" aria-labelledby="legend-title" tabIndex={-1}
                  onClick={(e) => e.stopPropagation()}>
               <div className="modal-head">
-                <h3 className="card-title" id="legend-title">Reading the track explorer</h3>
+                <h3 className="card-title" id="legend-title">Track legend</h3>
                 <button className="modal-x" onClick={() => setInfoOpen(false)} aria-label="Close">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M18 6L6 18M6 6l12 12" /></svg>
                 </button>
               </div>
-              <div className="modal-body">
-                <div className="legend-group">
-                  <div className="legend-gtitle">Mood source <span className="lg-note">how a track's mood tags were assigned</span></div>
-                  <div className="legend-item"><span className="msrc audit">audit</span><span>Human-reviewed and corrected — highest confidence.</span></div>
-                  <div className="legend-item"><span className="msrc claude_batch">claude</span><span>Classified by the Claude batch labeller from tags, lyrics &amp; audio features.</span></div>
-                  <div className="legend-item"><span className="msrc centroid">centroid</span><span>Inferred from audio-feature similarity to labelled tracks — medium confidence.</span></div>
-                </div>
-                <div className="legend-group">
-                  <div className="legend-gtitle">Data coverage <span className="lg-note">the squares keep their order on every row — colour tells you which is which</span></div>
-                  {COV_SOURCES.map((c, i) => (
-                    <div className="legend-item" key={c.key}>
-                      <span className="covdots">
-                        {COV_SOURCES.map((o, j) => (
-                          <span key={o.key} className={"covdot" + (i === j ? " on" : "")} style={{ "--cov": o.color }}></span>
-                        ))}
-                      </span>
-                      <span><b>{c.label}</b> — {c.note}</span>
-                    </div>
-                  ))}
-                  <div className="legend-item">
-                    <span className="covdots"><span className="covdot warn" style={{ "--cov": COV_SOURCES.find((c) => c.key === "moods").color }}></span></span>
-                    <span>A <b>hollow</b> square is a source that is present but lower-confidence — today only a centroid-inferred mood.</span>
-                  </div>
-                  <div className="legend-item">
-                    <span className="covdots"><span className="covdot"></span></span>
-                    <span>A <b>dim</b> square means that source is missing for the track.</span>
-                  </div>
-                </div>
-                <div className="legend-group">
-                  <div className="legend-gtitle">Moods <span className="lg-note">grouped into families — warm is energy, blue is low, green is bright</span></div>
-                  <div className="mood-key">
-                    {Object.keys(MOOD_COLORS).map((m) => (
-                      <span className="minimood" key={m} style={{ "--mood": MOOD_COLORS[m] }}>{m}</span>
-                    ))}
-                  </div>
-                </div>
-              </div>
+              <ExplorerLegend />
             </div>
           </div>,
           document.body
