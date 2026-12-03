@@ -69,6 +69,7 @@ Two things look like playlist machinery but are not:
 | `pipeline_manifest.yaml` | Phase order, dependencies, `optional`/`accepts_force` flags |
 | `tracks.jsonl` | Canonical enriched library — Phase 8 output |
 | `scrobbles.jsonl` | Raw play history — Phase 1 output |
+| `scrobble_exclusions.jsonl` | Scrobbles proven not to be listening (scrobbler faults), kept out by ingest and sync. Find and apply with `scripts/find_ghost_scrobbles.py`; delete a line to restore a play |
 | `taste_profile.md` | Hand-edited curation reference, read by Phase 7 |
 | `mood_audit.csv` | Hand-labelled mood training set, read by Phase 6 |
 

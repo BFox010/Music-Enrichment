@@ -23,6 +23,7 @@ from pipeline.config import (
     configure_logging,
     get_logger,
 )
+from pipeline.exclusions import load_exclusions, scrobble_key
 from pipeline.normalize import normalize_artist, normalize_track
 from pipeline.schema import atomic_open
 
@@ -142,8 +143,8 @@ def ingest_from_records(
     parsed = deduped
 
     unchanged = False
+    existing: list[dict] = []
     if mode == "append" and output_path.exists():
-        existing: list[dict] = []
         with open(output_path, "r", encoding="utf-8") as fh:
             for line in fh:
                 line = line.strip()
@@ -190,7 +191,17 @@ def ingest_from_records(
         parsed = sorted(existing + new_only, key=lambda r: r["scrobbled_at"])
         unchanged = not new_only and not renormalized
 
-    existing_rows = _count_existing_rows(output_path)
+    # Excluded plays never land, from the export or from disk. Dropping ones already on disk
+    # rewrites the file and isn't a shrink; ones only in the export change nothing.
+    excluded = load_exclusions()
+    on_disk_excluded = sum(scrobble_key(r) in excluded for r in existing) if mode == "append" else 0
+    kept = [row for row in parsed if scrobble_key(row) not in excluded]
+    if len(kept) != len(parsed):
+        log.info("Left out %d excluded scrobbles (scrobble_exclusions.jsonl)", len(parsed) - len(kept))
+    unchanged = unchanged and not on_disk_excluded
+    parsed = kept
+
+    existing_rows = _count_existing_rows(output_path) - on_disk_excluded
     if len(parsed) < existing_rows and not allow_shrink:
         raise ScrobbleShrinkError(
             f"Refusing to write {len(parsed)} scrobbles over the "
