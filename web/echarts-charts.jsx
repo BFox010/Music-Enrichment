@@ -1708,9 +1708,20 @@ function FfSparkline({ sparkline, peakYear, recentStart, recentEnd }) {
 }
 
 /* ── Forgotten Favorites page ── */
+const FF_API = "/api/forgotten-favorites";
 const FF_TOP = 100;
-const FF_PEAK_OPTS = [3, 5, 10, 20];   // server accepts 1..100
-const FF_WINDOW_OPTS = [1, 2, 3, 5];   // server accepts 1..5
+const FF_PEAK_OPTS = [3, 5, 10, 20];
+const FF_WINDOW_OPTS = [1, 2, 3, 5];
+const FF_PRESETS = [
+  { key: "drifted", label: "Recently drifted", min_peak: 5, recent_years: 1, focus: 0 },
+  { key: "forgotten", label: "Forgotten", min_peak: 5, recent_years: 2, focus: 0 },
+  { key: "gone", label: "Long gone", min_peak: 10, recent_years: 3, focus: 0 },
+  { key: "obsessions", label: "One-year obsessions", min_peak: 5, recent_years: 2, focus: 0.7 },
+];
+const FF_LEVERS = [
+  { field: "min_peak", label: "Peak plays", title: "Minimum plays in the peak year", options: FF_PEAK_OPTS },
+  { field: "recent_years", label: "Recent window", title: "Recent window in calendar years", options: FF_WINDOW_OPTS },
+];
 const FF_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const ffDay = (iso) => `${+iso.slice(8, 10)} ${FF_MON[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}`;
 function ffSilence(days) {
@@ -1719,56 +1730,72 @@ function ffSilence(days) {
   return `${(days / 365.25).toFixed(1).replace(/\.0$/, "")} yr`;
 }
 const ffSpan = (a, b) => (a === b ? String(b) : `${a}–${b}`);
+const ffYears = (n) => `${n} year${n === 1 ? "" : "s"}`;
+
+function FfCount({ count }) {
+  return <span className="ff-count num" aria-hidden={count == null || undefined} title="Matching tracks">
+    {count?.toLocaleString() ?? "—"}
+  </span>;
+}
 
 function ForgottenFavoritesPage({ active, refreshVersion = 0, onOpen }) {
-  const [minPeak, setMinPeak] = useState(5);
-  const [recentYears, setRecentYears] = useState(2);
-  const [items, setItems] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
+  const [selection, setSelection] = useState({ key: "forgotten" });
+  const [customOpen, setCustomOpen] = useState(false);
+  const [counts, setCounts] = useState(null);
+  const [response, setResponse] = useState(null);
   const [shown, setShown] = useState(25);
-  // Don't key this on refreshVersion alone: a threshold change must refetch too.
-  const loadedKey = useRef(null);
+  const customId = React.useId();
+  const countsCurrent = counts?.version === refreshVersion;
+  const presets = counts?.data.presets ?? FF_PRESETS;
+  const grid = countsCurrent ? counts.data.grid : [];
+  const isCustom = selection.key === "custom";
+  const { min_peak: minPeak, recent_years: recentYears, focus } =
+    isCustom ? selection : presets.find((preset) => preset.key === selection.key);
+  const query = `top=${FF_TOP}&min_peak=${minPeak}&recent_years=${recentYears}&focus=${focus}`;
+  const resultKey = `${refreshVersion}|${query}`;
+  const { items, error } = response?.key === resultKey ? response : {};
 
   useEffect(() => {
-    if (!active) return;
-    const key = `${refreshVersion}|${minPeak}|${recentYears}`;
-    if (loadedKey.current === key) return;  // already loaded for this version + thresholds
-    loadedKey.current = key;                // claim up-front to avoid double-fetch
-    setLoading(true);
-    setError(null);
-    setShown(25);
-    fetch(`/api/forgotten-favorites?top=${FF_TOP}&min_peak=${minPeak}&recent_years=${recentYears}`)
+    if (!active || countsCurrent) return;
+    let stale = false;
+    fetch(`${FF_API}/counts`)
       .then((r) => r.ok ? r.json() : Promise.reject(r.statusText))
-      .then((d) => { if (loadedKey.current !== key) return; setItems(d); setLoading(false); })
-      .catch((e) => { if (loadedKey.current !== key) return; loadedKey.current = null; setError(String(e)); setLoading(false); });
-  }, [active, refreshVersion, minPeak, recentYears]);
+      .then((data) => { if (!stale) setCounts({ version: refreshVersion, data }); })
+      .catch(() => {}); // Keep the controls usable without counts.
+    return () => { stale = true; };
+  }, [active, refreshVersion, countsCurrent]);
+
+  useEffect(() => {
+    if (!active || items) return;
+    let stale = false;
+    setShown(25);
+    fetch(`${FF_API}?${query}`)
+      .then((r) => r.ok ? r.json() : Promise.reject(r.statusText))
+      .then((items) => { if (!stale) setResponse({ key: resultKey, items }); })
+      .catch((e) => { if (!stale) setResponse({ key: resultKey, error: String(e) }); });
+    return () => { stale = true; };
+  }, [active, query, resultKey, items]);
 
   if (!active) return null;
 
-  const head    = items && items.length ? items[0] : null;
+  const head    = items?.[0];
   const window_ = head ? ffSpan(head.recent_start, head.recent_end)
                        : `the last ${recentYears === 1 ? "calendar year" : recentYears + " calendar years"} of your data`;
   const asOf    = head && head.as_of ? ffDay(head.as_of) : null;
-  const meta    = !items || loading ? "biggest drop first"
+  const meta    = !items ? "biggest drop first"
                 : items.length >= FF_TOP ? `biggest drop first · top ${FF_TOP}`
                 : `biggest drop first · ${items.length}`;
-  const visible = (items || []).slice(0, shown);
+  const recentLabel = recentYears === 1 ? "last year" : `last ${ffYears(recentYears)}`;
+  const focusTitle = focus ? `At least ${Math.round(focus * 100)}% of total plays in the peak year` : undefined;
 
   let body;
-  if (loading) body = <ChartLoading height={400} />;
-  else if (error) body = <div className="empty"><div className="big">Could not load</div><div>{error}</div></div>;
-  else if (!items) body = null;
-  else if (!items.length) body = (
-    <div className="empty">
-      <div className="big">Nothing at these settings</div>
-      <div>Lower the peak or shorten the window.</div>
-    </div>
-  );
+  if (error) body = <div className="empty" role="status" title={error}>Could not load</div>;
+  else if (!items) body = <ChartLoading height={400} />;
+  else if (!items.length) body = <div className="empty" role="status">None</div>;
   else body = (
     <>
-      <div className="ff-list">
-        {visible.map((item, i) => {
+      <div className="ff-list" key={`${selection.key}|${resultKey}`}>
+        {items.slice(0, shown).map((item, i) => {
           const win = ffSpan(item.recent_start, item.recent_end);
           return (
             <div className={"ff-row" + (onOpen && item.id ? " clickable" : "")} key={item.artist + "|" + item.track}
@@ -1809,12 +1836,7 @@ function ForgottenFavoritesPage({ active, refreshVersion = 0, onOpen }) {
       {items.length > shown && (
         <div className="tablefoot">
           <span>Showing {shown} of {items.length}</span>
-          <button className="linkbtn" onClick={() => setShown((s) => s + 25)}>Show more ↓</button>
-        </div>
-      )}
-      {items.length < 10 && (
-        <div className="tablefoot">
-          <span>Lower the peak or shorten the window to see more.</span>
+          <button type="button" className="linkbtn ff-more" onClick={() => setShown((s) => s + 25)}>Show more ↓</button>
         </div>
       )}
     </>
@@ -1824,31 +1846,56 @@ function ForgottenFavoritesPage({ active, refreshVersion = 0, onOpen }) {
     <div>
       <div className="page-intro">
         <h2 className="page-title">Forgotten favorites</h2>
-        <p className="page-lede">Tracks you played a lot once and rarely play now.</p>
       </div>
-      <section className="block">
+      <div className="ff-controls">
+        <div className="ff-control-row">
+          <div className="seg ff-presets" role="group" aria-label="Presets">
+            {presets.map(({ key, label, count }) => (
+              <button type="button" key={key} aria-pressed={selection.key === key}
+                onClick={() => { setSelection({ key }); setCustomOpen(false); }}>
+                {label} <FfCount count={countsCurrent ? count : null} />
+              </button>
+            ))}
+          </div>
+          <button type="button" className="ff-custom-toggle" aria-expanded={customOpen} aria-controls={customId}
+            aria-current={isCustom || undefined} onClick={() => setCustomOpen((open) => !open)}>
+            Custom <span aria-hidden="true">{customOpen ? "▴" : "▾"}</span>
+          </button>
+        </div>
+        <div className="ff-custom" id={customId} hidden={!customOpen}>
+          {customOpen && FF_LEVERS.map(({ field, label, title, options }) => (
+            <div className="ff-lever" key={field} role="group" aria-label={label} title={title}>
+              <span className="ff-lever-label">{label}</span>
+              <div className="seg ff-options">
+                {options.map((n) => {
+                  const peakOption = field === "min_peak";
+                  const min_peak = peakOption ? n : minPeak;
+                  const recent_years = peakOption ? recentYears : n;
+                  const count = grid.find((entry) => entry.min_peak === min_peak && entry.recent_years === recent_years)?.count;
+                  return (
+                    <button type="button" key={n} aria-pressed={isCustom && selection[field] === n}
+                      onClick={() => setSelection({ key: "custom", min_peak, recent_years, focus: 0 })}>
+                      {peakOption ? `${n} plays` : ffYears(n)} <FfCount count={count} />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+        <p className="ff-rule" aria-live="polite" title={focusTitle}>
+          {`Played ${minPeak}+ times in a year, then barely in the ${recentLabel}${focus ? ", mostly in one year" : ""}.`}
+        </p>
+      </div>
+      <section className="block ff-results" aria-busy={!items && !error}>
         <div className="card">
           <div className="card-head">
             <h3 className="card-title">Faded from rotation</h3>
-            <div className="card-tools">
-              <label className="fb-sort af-pick">
-                <span className="af-pick-label">Peak ≥</span>
-                <select value={minPeak} onChange={(e) => setMinPeak(+e.target.value)} aria-label="Minimum plays in the peak year">
-                  {FF_PEAK_OPTS.map((n) => <option key={n} value={n}>{n} plays</option>)}
-                </select>
-              </label>
-              <label className="fb-sort af-pick">
-                <span className="af-pick-label">Window</span>
-                <select value={recentYears} onChange={(e) => setRecentYears(+e.target.value)} aria-label="Recent window in calendar years">
-                  {FF_WINDOW_OPTS.map((n) => <option key={n} value={n}>{n === 1 ? "1 year" : `${n} years`}</option>)}
-                </select>
-              </label>
-              <span className="card-meta">{meta}</span>
-            </div>
+            <span className="card-meta">{meta}</span>
           </div>
           <div className="ff-key" title={`Now = ${window_}${asOf ? `, through ${asOf}` : ""}`}>
             <span><i className="ff-key-peak" />peak year</span>
-            <span><i className="ff-key-now" />now ({recentYears === 1 ? "last year" : `last ${recentYears} years`})</span>
+            <span><i className="ff-key-now" />now ({recentLabel})</span>
           </div>
           {body}
         </div>

@@ -538,6 +538,35 @@ test("Seasonal tells the mood story: headline, only-here cards and a staples str
   }
 });
 
+test("Forgotten favorites keeps cover fallback, sparkline, and keyboard track history", async () => {
+  const realm = makeRealm();
+  const { ctx, rec } = realm;
+  const opened = [];
+  const song = {
+    id: "one", track: "Song", artist: "A & B", genres: [], moods: [],
+    peak_year: 2019, peak_plays: 9, recent_start: 2023, recent_end: 2024,
+    recent_plays: 0, sparkline: [[2019, 9], [2020, 1]],
+  };
+  ctx.fetch = async (url) => url.endsWith("/counts")
+    ? { ok: false }
+    : { ok: true, json: async () => [song] };
+  const renderer = await mount(realm, "ForgottenFavoritesPage", { onOpen: (target) => opened.push(target) });
+  try {
+    const row = renderer.root.findByProps({ "aria-label": "Open history for Song" });
+    assert.equal(row.findByType("img").props.src, "/api/art?artist=A%20%26%20B&track=Song");
+    const spark = row.findByType("svg");
+    assert.equal(spark.props["aria-label"], "Plays per year, peak 2019");
+    assert.equal(spark.findAllByType("title").at(-1).children[0], "2024: 0 plays");
+    assert.equal(rec.scripts.length, 0, "SVG draws without ECharts");
+    row.props.onKeyDown({ key: "Enter", preventDefault() {} });
+    assert.deepEqual({ ...opened[0], recent: { ...opened[0].recent } }, {
+      kind: "track", id: "one", title: "Song", artist: "A & B", artwork: undefined, recent: { start: 2023, end: 2024 },
+    });
+  } finally {
+    await TestRenderer.act(async () => renderer.unmount());
+  }
+});
+
 test("Mainstream renders listener bands, rankings, and a yearly score", async () => {
   const realm = makeRealm();
   const { ctx, rec } = realm;

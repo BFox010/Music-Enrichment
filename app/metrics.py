@@ -1028,14 +1028,13 @@ def forgotten_favorites(
     top: int = 30, min_peak: int = 5, recent_years: int = 2,
     window: Optional[str] = None, focus: float = 0.0,
 ) -> list[dict]:
-    """Tracks whose best calendar year (later on a tie) has ``>= min_peak`` plays,
-    falls before the recent window, and is at least twice the window's plays.
+    """Tracks whose best year (later on a tie) has ``>= min_peak`` plays, falls
+    before the recent window, and is at least twice the window's plays; with
+    ``focus`` (0-1) the peak year must also hold that share of all its plays.
 
-    The recent period ends at the full history's latest scrobble year.
-    ``window`` restricts counted plays without moving that anchor. ``focus``
-    (0-1) also requires the peak year to hold that share of the track's plays.
-    Score is ``peak_plays / max(recent_plays, 1)``, sorted by score then peak
-    plays. ``silence_days`` runs to ``as_of``; keep the page's stated rule in sync.
+    The window ends at the full history's last scrobble year; ``window`` limits
+    counted plays without moving it. Sorted by peak/max(recent, 1), then peak.
+    Keep the page's stated rule in sync.
     """
     c = _ff_collect(window)
     if c is None:
