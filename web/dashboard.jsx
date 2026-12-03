@@ -897,8 +897,8 @@ function App() {
 
         {/* ── PAGE: Audio Features ────────────────────────────────── */}
         <div style={{ display: on("audio") ? "" : "none" }}>
-          {AudioFeaturesChart && <AudioFeaturesChart active={on("audio")} refreshVersion={refreshVersion} win={win} />}
-          <AudioFeatureExtremes tracks={tracks} isInWindow={isInWindow} />
+          {AudioFeaturesChart && <AudioFeaturesChart key={win} active={on("audio")} refreshVersion={refreshVersion}
+            win={win} tracks={tracks} isInWindow={isInWindow} />}
         </div>
 
         {/* ── PAGE: Albums ────────────────────────────────────────── */}
