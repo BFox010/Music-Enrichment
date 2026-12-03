@@ -614,15 +614,88 @@ function assignColorSlots(prev, selectedNames, size) {
 }
 
 /* Picker chips: selected artists first, then the filter's matches, each group
-   in the input's (play-count) order. Selected chips ignore the filter so a
-   pick can always be clicked off; `limit` caps only the unselected tail. */
-function orderPickerChips(ranked, selected, query, limit) {
+   in the input's (play-count) order, or the picks in the order they were made
+   with `bySelection`. Selected chips ignore the filter so a pick can always be
+   clicked off; `limit` caps only the unselected tail. */
+function orderPickerChips(ranked, selected, query, limit, bySelection) {
   const q = (query || "").trim().toLowerCase();
   const picked = [], rest = [];
   for (const a of ranked) {
     if (selected && selected.has(a.name)) picked.push(a);
     else if (!q || a.name.toLowerCase().includes(q)) rest.push(a);
   }
+  if (bySelection && selected) {
+    const at = new Map([...selected].map((n, i) => [n, i]));
+    picked.sort((a, b) => at.get(a.name) - at.get(b.name));
+  }
   const room = Math.max(0, limit - picked.length);
   return { chips: picked.concat(rest.slice(0, room)), picked, hidden: Math.max(0, rest.length - room) };
+}
+
+/* One Rolling step. `selected` is in the order picks were made (a Set keeps it): drop the oldest
+   and add the first unpicked name below the newest in `ranked`, wrapping to the top at the end.
+   Don't sort the picks by rank: after a wrap that drops the name just added from the top. */
+function rollSelection(ranked, selected) {
+  const rank = new Map(ranked.map((n, i) => [n, i]));
+  const picks = [...selected].filter((n) => rank.has(n));
+  if (!picks.length || picks.length >= ranked.length) return picks;
+  const last = rank.get(picks[picks.length - 1]);
+  let next = null;
+  for (let k = 1; k <= ranked.length && next == null; k++) {
+    const n = ranked[(last + k) % ranked.length];
+    if (!selected.has(n)) next = n;
+  }
+  return picks.slice(1).concat(next == null ? [] : [next]);
+}
+
+/* Low/high ends for the vibe ribbon: the 10th and 90th percentiles, so one
+   outlier month doesn't flatten every other month into the same colour. */
+function vibeRange(values) {
+  const v = (values || []).filter((x) => typeof x === "number" && isFinite(x)).sort((a, b) => a - b);
+  if (!v.length) return null;
+  const q = (f) => v[Math.floor(f * (v.length - 1))];
+  const lo = q(0.1), hi = q(0.9);
+  return hi > lo ? [lo, hi] : [lo - 0.05, hi + 0.05];
+}
+
+/* Valence picks the hue, indigo (darker) through magenta to amber (brighter);
+   energy picks how saturated and light it is. Inputs are 0–1 audio features. */
+function vibeColor(valence, energy, vRange, eRange) {
+  if (valence == null || energy == null || !vRange || !eRange) return null;
+  const t = (x, [lo, hi]) => Math.max(0, Math.min(1, (x - lo) / (hi - lo)));
+  const v = t(valence, vRange), e = t(energy, eRange);
+  const hue = Math.round(255 + v * 145) % 360;
+  return `hsl(${hue} ${Math.round(45 + e * 40)}% ${Math.round(32 + e * 26)}%)`;
+}
+
+/* One line for a chapter's mood guess. The API lists moods above the reader's
+   usual share (lift >= 1.15) or, failing that, just the commonest one. */
+function chapterMoodLine(ch) {
+  const moods = (ch && ch.moods) || [];
+  if (!moods.length) return null;
+  const up = moods.filter((m) => m.lift >= 1.15).map((m) => m.mood);
+  if (!up.length) return `Steady, mostly ${moods[0].mood}`;
+  const list = up.length > 1 ? `${up.slice(0, -1).join(", ")} & ${up[up.length - 1]}` : up[0];
+  return `More ${list} than usual`;
+}
+
+/* Flag layout over a chart, as [{ index, stem }]. Candidates are { x, y, w, h,
+   priority } in px, (x, y) being the point the stem stands on. Busiest first, each
+   takes the shortest stem whose head overlaps no placed head and stays on canvas;
+   a candidate with no such stem is left out. */
+function placePins(cands, stems) {
+  const order = cands.map((c, i) => i).sort((a, b) => cands[b].priority - cands[a].priority || a - b);
+  const boxes = [], out = [];
+  for (const i of order) {
+    const c = cands[i];
+    for (const stem of stems) {
+      const box = { l: c.x - c.w / 2 - 2, r: c.x + c.w / 2 + 2, t: c.y - stem - c.h, b: c.y - stem };
+      if (box.t < 0) break;
+      if (boxes.some((o) => box.l < o.r && o.l < box.r && box.t < o.b && o.t < box.b)) continue;
+      boxes.push(box);
+      out.push({ index: i, stem });
+      break;
+    }
+  }
+  return out;
 }

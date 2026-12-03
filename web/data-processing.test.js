@@ -294,6 +294,10 @@ test("picker chips: selected first by play count, then the filter's matches", ()
   const capped = orderPickerChips(ranked, sel, "", 3);
   assert.deepEqual(capped.chips.map((a) => a.name), ["Beta", "Epsilon", "Alpha"]);
   assert.equal(capped.hidden, 2);
+
+  const queued = orderPickerChips(ranked, sel, "", 10, true);
+  assert.deepEqual(queued.chips.map((a) => a.name), ["Epsilon", "Beta", "Alpha", "Gamma", "Delta"],
+    "bySelection keeps picks in the order they were made");
 });
 
 // #120: a season the new timeframe empties is inert on screen, so a selection
@@ -462,4 +466,45 @@ test("windows and cube keep December with January and February", () => {
   assert.deepEqual(Array.from(buildCube(tracks, rows).tf, (bits) => bits & 12), [8, 8, 8, 4]);
   delete rows[0].month;
   assert.equal(buildPlayWindows(rows, buildTrackIndex(tracks)).get(0).ls, 3);
+});
+
+test("vibeColor spans indigo to amber across the range and refuses missing features", () => {
+  const r = vibeRange([0.2, 0.3, 0.4, 0.5, 0.6]);
+  assert.match(vibeColor(0.2, 0.2, r, r), /^hsl\(255 /);
+  assert.match(vibeColor(0.6, 0.6, r, r), /^hsl\(40 /);
+  assert.equal(vibeColor(null, 0.5, r, r), null);
+  assert.equal(vibeRange([null, undefined]), null);
+  assert.deepEqual(vibeRange([0.5, 0.5]), [0.45, 0.55]);
+});
+
+test("chapterMoodLine names the lifted moods, or falls back to the commonest", () => {
+  assert.equal(chapterMoodLine({ moods: [{ mood: "Sad", share: 0.2, lift: 1.6 }, { mood: "Slow", share: 0.3, lift: 1.2 }] }),
+    "More Sad & Slow than usual");
+  assert.equal(chapterMoodLine({ moods: [{ mood: "Moody", share: 0.4, lift: 1.02 }] }), "Steady, mostly Moody");
+  assert.equal(chapterMoodLine({ moods: [] }), null);
+});
+
+test("placePins gives the busiest flag first pick and stacks or drops the rest", () => {
+  const c = (x, y, priority) => ({ x, y, w: 30, h: 30, priority });
+  // Three flags at one spot: the busiest gets the short stem, then 44, then nothing fits.
+  assert.deepEqual(placePins([c(100, 200, 1), c(100, 200, 9), c(100, 200, 5)], [14, 44]),
+    [{ index: 1, stem: 14 }, { index: 2, stem: 44 }]);
+  // Far apart: everyone keeps the short stem.
+  assert.deepEqual(placePins([c(0, 200, 1), c(100, 200, 1)], [14, 44]).map((p) => p.stem), [14, 14]);
+  // A head that would leave the top of the canvas is not placed.
+  assert.deepEqual(placePins([c(50, 30, 1)], [14, 44]), []);
+});
+
+test("rollSelection drops the oldest pick and adds the next one down, wrapping at the end", () => {
+  const ranked = ["A", "B", "C", "D", "E"];
+  let s = ["A", "B", "C"];
+  const seen = [];
+  for (let i = 0; i < 4; i++) { s = rollSelection(ranked, new Set(s)); seen.push(s.join("")); }
+  // After the wrap, A (just added from the top) stays and D, the oldest, goes.
+  assert.deepEqual(seen, ["BCD", "CDE", "DEA", "EAB"]);
+  // A manual pick is the newest: the next one comes from below it, skipping names already picked.
+  assert.deepEqual(rollSelection(ranked, new Set(["A", "D", "B"])), ["D", "B", "C"]);
+  // Nothing to roll into, or a name the list no longer has.
+  assert.deepEqual(rollSelection(ranked, new Set(ranked)), ranked);
+  assert.deepEqual(rollSelection(ranked, new Set(["Gone"])), []);
 });
