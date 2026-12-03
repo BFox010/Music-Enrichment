@@ -71,3 +71,13 @@ def test_band_edges(listeners, band):
 def test_score_is_clamped_to_the_fixed_scale():
     assert _mainstream_score([1.0]) == 0 and _mainstream_score([9.0]) == 100
     assert _mainstream_score([4.75]) == 50
+
+
+def test_band_pages_scroll_independently(client):
+    body = client.get("/api/mainstream?top=1").json()
+    assert (body["deep_total"], body["hits_total"]) == (1, 1)
+    page = client.get("/api/mainstream/tracks?band=deep&offset=0&limit=5").json()
+    assert page["total"] == 1 and [r["id"] for r in page["items"]] == ["d"]
+    assert client.get("/api/mainstream/tracks?band=hit&offset=1").json()["items"] == []
+    assert client.get("/api/mainstream/tracks?band=known").status_code == 422
+    assert client.get("/api/mainstream/tracks?band=hit&window=1999").json()["total"] == 0
