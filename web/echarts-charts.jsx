@@ -1,5 +1,5 @@
 /* ECharts React wrappers. Requires window.echarts (loaded lazily, see below). */
-const { useEffect, useRef, useState, useCallback, useMemo } = React;
+const { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } = React;
 
 /* ── CSS-variable theme colours ── */
 function themeVars() {
@@ -121,82 +121,243 @@ const withQuery = (path, ...parts) => {
 // one-line explainer that sits directly under a card-head
 const cardDesc  = { margin: "0 0 16px", fontSize: 12.5, lineHeight: 1.55, color: "var(--muted-s)", maxWidth: 640 };
 
-/* ── Timeline chart ── */
+/* ── Timeline chart: plays over time, chapter flags and a vibe ribbon ── */
 
 /* The Trajectory page unmounts whichever view is hidden rather than leaving an
    idle ECharts instance behind the toggle (#31), so this view's state has to
    outlive the component. Module scope, not a ref — the component is gone in
-   between. `data` is keyed by the year/month toggle plus the window. */
-const __timelineState = { by: "year", data: {}, ver: 0 };
+   between. `data` and `chapters` are keyed by the year/month toggle plus the window. */
+const __timelineState = { by: "year", data: {}, chapters: {}, focus: {}, ver: 0 };
+
+/* Flag stem lengths tried in turn, and the head's height in px (.tl-pin-head). */
+const PIN_STEMS = [14, 44, 74];
+const PIN_HEAD = 32;
+
+const monthLabel = (p) => {
+  const [y, m] = String(p).split("-");
+  return m ? `${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][Number(m) - 1]} ${y}` : String(p);
+};
+
+/* The chapter's cover: its top song's art, else a lookup for the song, else the artist. */
+function chapterCover(ch) {
+  const t = ch.top_track;
+  if (t) return t.artwork_url || artSrc(t.artist, t.track);
+  return ch.top_artist ? artSrc(ch.top_artist.name) : null;
+}
+
+function pctDelta(now, prev) {
+  if (!prev) return null;
+  const d = Math.round(((now - prev) / prev) * 100);
+  return `${d > 0 ? "+" : ""}${d}%`;
+}
+
+function ChapterPanel({ ch, prevLabel, onStep, index, count }) {
+  const delta = pctDelta(ch.plays, ch.prev_plays);
+  const mood = chapterMoodLine(ch);
+  const t = ch.top_track, a = ch.top_artist, n = ch.newcomer;
+  return (
+    <div className="tl-chapter">
+      <button className="tl-step" onClick={() => onStep(-1)} disabled={index <= 0} aria-label="Previous chapter">‹</button>
+      <div className="tl-chapter-main" key={ch.id}>
+      <AlbumArt album={(t && t.track) || (a && a.name) || ch.label} src={chapterCover(ch)} size={84} />
+      <div className="tl-chapter-body">
+        <div className="tl-chapter-head">
+          <span className="tl-chapter-label">{ch.label}</span>
+          <span className="tl-chapter-plays">
+            {ch.plays.toLocaleString()} plays
+            {delta && prevLabel && <span className={"tl-delta" + (ch.plays >= ch.prev_plays ? " up" : " down")}> {delta} vs {prevLabel}</span>}
+          </span>
+        </div>
+        {(mood || ch.vibe) && (
+          <p className="tl-mood">
+            {mood}
+            {ch.vibe && <span className="tl-vibe">{ch.vibe}</span>}
+          </p>
+        )}
+        <dl className="tl-facts">
+          {a && <><dt>Top artist</dt><dd>{a.name} <span>{Math.round(a.share * 100)}% of plays</span></dd></>}
+          {t && <><dt>Top song</dt><dd>{t.track} <span>{t.artist} · {t.plays} plays</span></dd></>}
+          {n && <><dt>New</dt><dd>{n.name} <span>{n.plays} plays, first heard here</span></dd></>}
+        </dl>
+      </div>
+      </div>
+      <span className="tl-chapter-count">{index + 1}/{count}</span>
+      <button className="tl-step" onClick={() => onStep(1)} disabled={index >= count - 1} aria-label="Next chapter">›</button>
+    </div>
+  );
+}
 
 function TimelineChart({ active, refreshVersion = 0, win = "" }) {
   const elRef = useRef(null);
-  const chart = useEChart(elRef);
+  const placeRef = useRef(null);
+  // useEChart resizes after calling this, so the flags are placed on the next frame.
+  const onWidth = useCallback(() => requestAnimationFrame(() => placeRef.current?.()), []);
+  const chart = useEChart(elRef, onWidth);
   const [by, setBy] = useState(__timelineState.by);
-  const [rows, setRows] = useState(() => __timelineState.data[__timelineState.by + "|" + win] || null);
+  const key = by + "|" + win;
+  const [rows, setRows] = useState(() => __timelineState.data[key] || null);
+  const [chap, setChap] = useState(() => __timelineState.chapters[key] || null);
+  const [pins, setPins] = useState([]);
+  const [focus, setFocus] = useState(() => __timelineState.focus[key] || null);
   const loading = rows === null;
   useEffect(() => { __timelineState.by = by; });
+  // Saved under the key it was chosen in: an effect would file the outgoing view's pick under the new key.
+  const pick = (id) => { __timelineState.focus[key] = id; setFocus(id); };
 
   useEffect(() => {
     if (!active) return;
-    // A refresh rewrites scrobbles.jsonl underneath the cache. This view used to
-    // re-fetch every time the page was opened, so the caching that survives the
-    // #31 toggle has to drop on a refresh or the page would show the old counts
-    // for the rest of the session.
+    // A refresh rewrites scrobbles.jsonl underneath the cache, so the cache that
+    // survives the #31 toggle has to drop on a refresh or the page shows old counts.
     if (__timelineState.ver !== refreshVersion) {
       __timelineState.ver = refreshVersion;
       __timelineState.data = {};
+      __timelineState.chapters = {};
     }
-    const key = by + "|" + win;
-    const cached = __timelineState.data[key];
-    if (cached) { setRows(cached); return; }
-    setRows(null);
     let stale = false;
-    fetch(`/api/timeline?by=${by}${winQ(win)}`)
-      .then((r) => r.ok ? r.json() : Promise.reject(r.statusText))
-      .then((d) => {
-        if (stale) return;
-        __timelineState.data[key] = d || [];
-        setRows(__timelineState.data[key]);
-      })
-      .catch(() => { if (!stale) setRows([]); });
+    const cached = __timelineState.data[key];
+    if (cached) setRows(cached);
+    else {
+      setRows(null);
+      fetch(`/api/timeline?by=${by}${winQ(win)}`)
+        .then((r) => r.ok ? r.json() : Promise.reject(r.statusText))
+        .then((d) => {
+          if (stale) return;
+          __timelineState.data[key] = d || [];
+          setRows(__timelineState.data[key]);
+        })
+        .catch(() => { if (!stale) setRows([]); });
+    }
+    // Chapters are decoration: the curve draws without them, and a failure leaves no flags.
+    const cachedCh = __timelineState.chapters[key];
+    if (cachedCh) setChap(cachedCh);
+    else {
+      setChap(null);
+      fetch(`/api/trajectory-chapters?by=${by === "month" ? "season" : "year"}${winQ(win)}`)
+        .then((r) => r.ok ? r.json() : Promise.reject(r.statusText))
+        .then((d) => {
+          if (stale) return;
+          __timelineState.chapters[key] = d && Array.isArray(d.chapters) ? d : { chapters: [], months: [] };
+          setChap(__timelineState.chapters[key]);
+        })
+        .catch(() => {});
+    }
+    setFocus(__timelineState.focus[key] || null);
     return () => { stale = true; };
   }, [active, by, refreshVersion, win]);
 
+  const chapters = (chap && chap.chapters) || [];
+  const ribbonOn = (by === "month" ? (chap && chap.months) || [] : chapters).some((f) => f.valence != null);
+
   useEffect(() => {
+    placeRef.current = null;
     if (!active || !chart.current) return;
-    if (!rows?.length) { chart.current.clear(); return; }
+    if (!rows?.length) { chart.current.clear(); setPins([]); return; }
     chart.current.resize();
     const c = themeVars();
     const periods = rows.map((d) => d.period);
     const plays   = rows.map((d) => d.plays);
+
+    // Ribbon: one cell per period, coloured by that period's mean valence and energy.
+    const feats = new Map(by === "month"
+      ? ((chap && chap.months) || []).map((m) => [m.period, m])
+      : chapters.map((ch) => [ch.id, ch]));
+    const cells = periods.map((p) => feats.get(p) || null);
+    const vR = vibeRange(cells.map((f) => f && f.valence));
+    const eR = vibeRange(cells.map((f) => f && f.energy));
+    const ribbon = cells.map((f) => ({
+      value: 1, feat: f,
+      itemStyle: { color: (f && vibeColor(f.valence, f.energy, vR, eR)) || c.line },
+    }));
+    const hasRibbon = ribbon.some((r) => r.feat && r.feat.valence != null);
+
+    const tooltip = (params) => {
+      const list = Array.isArray(params) ? params : [params];
+      const line = list.find((p) => p.seriesIndex === 0);
+      const cell = list.find((p) => p.seriesIndex === 1);
+      const i = (line || cell || {}).dataIndex;
+      if (i == null) return "";
+      const f = ribbon[i] && ribbon[i].feat;
+      let out = `<b>${escapeHtml(by === "month" ? monthLabel(periods[i]) : periods[i])}</b><br/>${plays[i].toLocaleString()} plays`;
+      if (f && (f.valence != null || f.energy != null)) {
+        const v = (x) => (x == null ? "–" : x.toFixed(2));
+        out += `<br/><span style="opacity:.75">valence ${v(f.valence)} · energy ${v(f.energy)}</span>`;
+      }
+      return out;
+    };
+
     chart.current.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text } },
-      grid: { top: 20, bottom: 36, left: 52, right: 16 },
-      xAxis: {
-        type: "category", data: periods,
-        axisLabel: { color: c.muted, rotate: periods.length > 24 ? 45 : 0, fontSize: 11 },
-        axisLine: { lineStyle: { color: c.line } },
-        splitLine: { show: false },
-      },
-      yAxis: {
-        type: "value",
-        axisLabel: { color: c.muted },
-        splitLine: { lineStyle: { color: c.line, type: "dashed" } },
-      },
-      series: [{
-        type: "line", data: plays, smooth: true,
-        symbol: "circle", symbolSize: 4,
-        lineStyle: { color: c.accent, width: 2 },
-        itemStyle: { color: c.accent },
-        areaStyle: {
-          color: { type: "linear", x: 0, y: 0, x2: 0, y2: 1,
-            colorStops: [{ offset: 0, color: c.accent + "55" }, { offset: 1, color: c.accent + "05" }] },
+      animation: !prefersReducedMotion(),
+      tooltip: { trigger: "axis", backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text }, formatter: tooltip },
+      axisPointer: { link: [{ xAxisIndex: "all" }] },
+      grid: [
+        { top: 78, bottom: hasRibbon ? 58 : 36, left: 52, right: 16 },
+        { height: 9, bottom: 40, left: 52, right: 16, show: false },
+      ],
+      xAxis: [
+        { gridIndex: 0, type: "category", data: periods,
+          axisLabel: { show: !hasRibbon, color: c.muted, rotate: periods.length > 24 ? 45 : 0, fontSize: 11,
+            formatter: (p) => by === "month" ? monthLabel(p) : p },
+          axisTick: { show: !hasRibbon }, axisLine: { lineStyle: { color: c.line } }, splitLine: { show: false } },
+        { gridIndex: 1, type: "category", data: periods, show: hasRibbon,
+          axisLabel: { color: c.muted, rotate: periods.length > 24 ? 45 : 0, fontSize: 11,
+            formatter: (p) => by === "month" ? monthLabel(p) : p },
+          axisTick: { show: false }, axisLine: { show: false } },
+      ],
+      yAxis: [
+        { gridIndex: 0, type: "value", axisLabel: { color: c.muted }, splitLine: { lineStyle: { color: c.line, type: "dashed" } } },
+        { gridIndex: 1, type: "value", max: 1, show: false },
+      ],
+      series: [
+        {
+          type: "line", data: plays, smooth: true,
+          symbol: "circle", symbolSize: 4,
+          lineStyle: { color: c.accent, width: 2 },
+          itemStyle: { color: c.accent },
+          areaStyle: {
+            color: { type: "linear", x: 0, y: 0, x2: 0, y2: 1,
+              colorStops: [{ offset: 0, color: c.accent + "55" }, { offset: 1, color: c.accent + "05" }] },
+          },
+          animationDuration: 900,
         },
-      }],
-    });
-  }, [active, rows, chart.current]);
+        {
+          type: "bar", xAxisIndex: 1, yAxisIndex: 1, data: hasRibbon ? ribbon : [],
+          barCategoryGap: 0, barWidth: "100%", cursor: "default",
+          emphasis: { disabled: true }, animationDuration: 600, animationDelay: (i) => i * 8,
+        },
+      ],
+    }, true);
+
+    // Flags sit on the curve; two stem lengths let neighbours share the width,
+    // and a flag with no room on either row stays off the chart (the panel still steps to it).
+    const place = () => {
+      const inst = chart.current;
+      if (!inst || typeof inst.convertToPixel !== "function") return;
+      const index = new Map(periods.map((p, i) => [p, i]));
+      const cands = [];
+      for (const ch of chapters) {
+        const i = index.get(by === "month" ? ch.anchor : ch.id);
+        if (i == null) continue;
+        const pt = inst.convertToPixel({ seriesIndex: 0 }, [i, plays[i]]);
+        if (!pt || !isFinite(pt[0])) continue;
+        // Month view shows bare covers (the label appears on the focused flag); widths match .tl-pin-head.
+        const w = by === "month" ? PIN_HEAD : 44 + ch.label.length * 7;
+        cands.push({ ch, x: pt[0], y: pt[1], w, h: PIN_HEAD, priority: ch.plays });
+      }
+      const placed = placePins(cands, PIN_STEMS);
+      setPins(placed.map(({ index: k, stem }) => ({ ...cands[k], stem })).sort((a, b) => a.x - b.x));
+    };
+    placeRef.current = place;
+    place();
+  }, [active, rows, chap, chart.current]);
+
+  const fi = chapters.findIndex((ch) => ch.id === focus);
+  const shown = chapters.length ? chapters[fi >= 0 ? fi : chapters.length - 1] : null;
+  const shownIdx = shown ? chapters.indexOf(shown) : -1;
+  const step = (d) => {
+    const n = Math.min(chapters.length - 1, Math.max(0, shownIdx + d));
+    if (chapters[n]) pick(chapters[n].id);
+  };
 
   return (
     <section className="block">
@@ -209,10 +370,39 @@ function TimelineChart({ active, refreshVersion = 0, win = "" }) {
                 <button key={v} aria-pressed={by === v} onClick={() => setBy(v)}>{l}</button>
               ))}
             </div>
-            <span className="card-meta">scrobbles over time</span>
+            <span className="card-meta">{by === "month" ? "flags by season" : "flags by year"}</span>
           </div>
         </div>
-        <div className="echart-wrap" ref={elRef} role="img" aria-label="Scrobbles over time" style={{ display: rows?.length ? "block" : "none" }} />
+        <div className="tl-stage" style={{ display: rows?.length ? "block" : "none" }}>
+          <div className="echart-wrap" ref={elRef} role="img" aria-label="Scrobbles over time" />
+          <div className="tl-pins">
+            {pins.map((p, i) => (
+              <button
+                key={key + p.ch.id}
+                className={"tl-pin" + (by === "month" ? " bare" : "") + (shown && shown.id === p.ch.id ? " on" : "")}
+                style={{ left: p.x, top: p.y, "--stem": p.stem + "px", "--d": (900 + i * 70) + "ms" }}
+                onMouseEnter={() => pick(p.ch.id)} onFocus={() => pick(p.ch.id)} onClick={() => pick(p.ch.id)}
+                aria-label={`${p.ch.label}${p.ch.top_artist ? ": " + p.ch.top_artist.name : ""}`}
+              >
+                <span className="tl-pin-stem" />
+                <span className="tl-pin-head">
+                  <AlbumArt album={p.ch.label} src={chapterCover(p.ch)} size={26} />
+                  <span className="tl-pin-label">{by === "month" ? p.ch.label.replace(/^(\w{3})\w* (\d{2})(\d{2})$/, "$1 ’$3") : p.ch.label}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+        {rows?.length > 0 && ribbonOn && (
+          <div className="tl-key" aria-hidden="true">
+            <span>darker</span><span className="tl-key-bar" /><span>brighter</span>
+            <span className="tl-key-note">ribbon: mood of the music · deeper = more energy</span>
+          </div>
+        )}
+        {shown && rows?.length > 0 && (
+          <ChapterPanel ch={shown} index={shownIdx} count={chapters.length} onStep={step}
+            prevLabel={shownIdx > 0 ? chapters[shownIdx - 1].label : null} />
+        )}
         {loading && <ChartLoading />}
         {rows && !rows.length && <div className="empty">No plays in this timeframe</div>}
       </div>
@@ -258,7 +448,40 @@ function artistPalette() {
    payload is the page's largest fetch, and losing the reader's artist
    selection on every flick of the toggle would make the picker unusable.
    `slots` too: dropping it on unmount would repaint every line on return. */
-const __trajectoryState = { raw: null, mode: "lines", selected: null, query: "", slots: null, ver: 0 };
+const __trajectoryState = { raw: null, mode: "lines", selected: null, query: "", slots: null, ver: 0, rolling: null };
+
+/* Rolling: ms between steps, each dropping the oldest pick and adding the next artist down;
+   the last SWAP_MS of each step is the hand-off, when both chips are marked before they move. */
+const ROLL_EVERY_MS = 2800;
+const SWAP_MS = 650;
+/* Chip moves after a hand-off (ms); matches the line fade in the chart. */
+const CHIP_MOVE_MS = 520;
+
+/* FLIP the picker's chips from `prev` rects ({ key -> {x, y} }) to where they are now. The chip
+   that left the picks fades in at its new place instead of flying across the list. */
+function flipChips(container, prev, left) {
+  if (!container || !prev || (window.MOTION && window.MOTION.reduced)) return;
+  for (const el of container.querySelectorAll("[data-flip-key]")) {
+    for (const a of el.getAnimations()) if (a.id === "chip") a.cancel();
+    const key = el.dataset.flipKey;
+    const before = prev.get(key);
+    const r = el.getBoundingClientRect();
+    let anim;
+    if (!before || key === left) {
+      anim = el.animate([{ opacity: 0, scale: 0.86 }, { opacity: 1, scale: 1 }],
+        { duration: CHIP_MOVE_MS, delay: key === left ? 160 : 0, easing: "cubic-bezier(.2,.7,.2,1)", fill: "backwards" });
+    } else {
+      const dx = before.x - r.left, dy = before.y - r.top;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+      anim = el.animate([{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }],
+        { duration: CHIP_MOVE_MS, easing: "cubic-bezier(.3,.7,.2,1)" });
+    }
+    anim.id = "chip";
+  }
+}
+
+const prefersReducedMotion = () =>
+  !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 
 function ArtistTrajectory({ active, refreshVersion = 0, win = "" }) {
   const elRef = useRef(null);
@@ -268,11 +491,18 @@ function ArtistTrajectory({ active, refreshVersion = 0, win = "" }) {
   const [selected, setSelected] = useState(__trajectoryState.selected);  // Set of artist names
   const [query, setQuery] = useState(__trajectoryState.query);
   const [loading, setLoading] = useState(!__trajectoryState.raw);
+  const [rolling, setRolling] = useState(() => __trajectoryState.rolling ?? !prefersReducedMotion());
+  const [hover, setHover] = useState(false);
+  const [swap, setSwap] = useState(null);  // { out, in } during a Rolling hand-off
+  const lastSwap = useRef(null);           // the hand-off the next chip FLIP is committing
+  // Series drawn last time, and the mode they were drawn in: see the draw effect.
+  const drawn = useRef({ mode: null, names: [] });
   useEffect(() => {
     __trajectoryState.raw = raw;
     __trajectoryState.mode = mode;
     __trajectoryState.selected = selected;
     __trajectoryState.query = query;
+    __trajectoryState.rolling = rolling;
   });
 
   // Fetch once; seed the selection with the most-played TRAJECTORY_SEED.
@@ -315,50 +545,77 @@ function ArtistTrajectory({ active, refreshVersion = 0, win = "" }) {
 
   useEffect(() => {
     if (!active || !chart.current) return;
-    if (!raw || !selected) { chart.current.clear(); return; }
+    if (!raw || !selected) { chart.current.clear(); drawn.current = { mode: null, names: [] }; return; }
     chart.current.resize();
+    // Same mode: merge by series id, so lines that stay keep still, a new one draws in and a
+    // dropped one fades for a step before it is removed. A full redraw re-animates every line.
+    const merge = drawn.current.mode === mode;
+    const setOpt = (o) => (merge ? chart.current.setOption(o, { replaceMerge: ["series"] }) : chart.current.setOption(o, true));
     const c = themeVars();
     const palette = artistPalette();
     const names = picked.map((a) => a.name);
     const colorOf = (n) => palette[slots[n]];
     const order = new Map(names.map((n, i) => [n, i]));
     const rows = raw.data.filter((d) => order.has(d[2]));
-    if (!rows.length) { chart.current.clear(); return; }
+    if (!rows.length) { chart.current.clear(); drawn.current = { mode: null, names: [] }; return; }
+    const leaving = mode === "lines" ? drawn.current.names.filter((n) => !order.has(n)) : [];
+    drawn.current = { mode, names };
 
     if (mode === "stream") {
       // themeRiver colours layers from the palette in order of first appearance,
       // so the rows are sorted into `names` order. Unsorted, colours follow the data.
       rows.sort((a, b) => order.get(a[2]) - order.get(b[2]));
-      chart.current.setOption({
+      setOpt({
         backgroundColor: "transparent",
         tooltip: { trigger: "axis", axisPointer: { type: "line" }, backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text } },
         legend: { type: "scroll", bottom: 0, data: names, textStyle: { color: c.text2, fontSize: 11 } },
         singleAxis: { top: 24, bottom: 60, type: "time", axisLabel: { color: c.muted }, axisLine: { lineStyle: { color: c.line } }, splitLine: { lineStyle: { color: c.line, type: "dashed" } } },
-        series: [{ type: "themeRiver", color: names.map(colorOf), emphasis: { focus: "adjacency" }, label: { show: true, fontSize: 10, color: c.text }, data: rows }],
-      }, true);
+        series: [{ id: "river", type: "themeRiver", color: names.map(colorOf), emphasis: { focus: "adjacency" }, label: { show: true, fontSize: 10, color: c.text }, data: rows }],
+      });
     } else {
       const periods = [...new Set(raw.data.map((d) => d[0]))].sort();
-      const series = names.map((n) => {
-        const m = {};
-        rows.forEach((d) => { if (d[2] === n) m[d[0]] = d[1]; });
+      const byName = {};
+      raw.data.forEach((d) => { (byName[d[2]] ||= {})[d[0]] = d[1]; });
+      const line = (n, gone) => {
+        const m = byName[n] || {};
         return {
-          name: n, type: "line", smooth: true, smoothMonotone: "x",
-          showSymbol: false, connectNulls: true, emphasis: { focus: "series" },
-          lineStyle: { width: 2, color: colorOf(n) }, itemStyle: { color: colorOf(n) },
+          id: n, name: n, type: "line", smooth: true, smoothMonotone: "x",
+          showSymbol: false, connectNulls: true, emphasis: { focus: "series" }, silent: gone, z: gone ? 1 : 2,
+          lineStyle: { width: 2, color: gone ? c.muted : colorOf(n), opacity: gone ? 0 : 1 },
+          itemStyle: { color: gone ? c.muted : colorOf(n) }, tooltip: { show: !gone },
+          animationDuration: 1100, animationDurationUpdate: 700,
           data: periods.map((p) => m[p] || 0),
         };
-      });
-      chart.current.setOption({
+      };
+      const series = names.map((n) => line(n, false)).concat(leaving.map((n) => line(n, true)));
+      setOpt({
         backgroundColor: "transparent",
         tooltip: { trigger: "axis", axisPointer: { type: "line" }, order: "valueDesc", backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text } },
-        legend: { type: "scroll", bottom: 0, textStyle: { color: c.text2, fontSize: 11 } },
+        legend: { type: "scroll", bottom: 0, data: names, textStyle: { color: c.text2, fontSize: 11 } },
         grid: { top: 20, left: 54, right: 20, bottom: 56 },
         xAxis: { type: "category", data: periods.map((p) => p.slice(0, 7)), boundaryGap: false, axisLabel: { color: c.muted, rotate: periods.length > 18 ? 45 : 0, fontSize: 10 }, axisLine: { lineStyle: { color: c.line } } },
         yAxis: { type: "value", name: "plays / mo", nameTextStyle: { color: c.muted, fontSize: 10 }, axisLabel: { color: c.muted }, splitLine: { lineStyle: { color: c.line, type: "dashed" } } },
         series,
-      }, true);
+      });
     }
   }, [active, raw, mode, selected, picked, slots, chart.current]);
+
+  // Rolling waits while the pointer is on the chart, so a tooltip can be read. Each step marks the
+  // outgoing and incoming chips first (the hand-off), then commits the new picks.
+  useEffect(() => {
+    if (!rolling || !active || hover || !selected || !selected.size) return;
+    let commit;
+    const step = setTimeout(() => {
+      const next = rollSelection(artists.map((a) => a.name), selected);
+      const out = [...selected].find((n) => !next.includes(n));
+      const inn = next.find((n) => !selected.has(n));
+      const apply = () => { lastSwap.current = { out, in: inn }; setSwap(null); setSelected(new Set(next)); };
+      if (prefersReducedMotion() || !out) { apply(); return; }
+      setSwap({ out, in: inn });
+      commit = setTimeout(apply, SWAP_MS);
+    }, ROLL_EVERY_MS - SWAP_MS);
+    return () => { clearTimeout(step); clearTimeout(commit); setSwap(null); };
+  }, [rolling, active, hover, selected, artists]);
 
   const toggleArtist = (name) => setSelected((s) => { const n = new Set(s); n.has(name) ? n.delete(name) : n.add(name); return n; });
   const resetTop = () => setSelected(new Set(artists.slice(0, TRAJECTORY_SEED).map((a) => a.name)));
@@ -376,10 +633,24 @@ function ArtistTrajectory({ active, refreshVersion = 0, win = "" }) {
   };
 
   const { chips: shownArtists, hidden: hiddenCount } = useMemo(
-    () => orderPickerChips(artists, selected, query, TRAJECTORY_CHIP_LIMIT),
+    () => orderPickerChips(artists, selected, query, TRAJECTORY_CHIP_LIMIT, true),
     [artists, selected, query],
   );
   const selCount = selected ? selected.size : 0;
+
+  // Chips travel to their new place when a pick moves them between groups (window.MOTION's FLIP).
+  const chipsRef = useRef(null);
+  const chipRects = useRef(null);
+  const chipSig = shownArtists.map((a) => a.name + (selected && selected.has(a.name) ? "+" : "")).join("|");
+  const lastChipSig = useRef(chipSig);
+  if (chipSig !== lastChipSig.current && window.MOTION) chipRects.current = window.MOTION.captureRects(chipsRef.current);
+  useLayoutEffect(() => {
+    if (chipSig === lastChipSig.current) return;
+    lastChipSig.current = chipSig;
+    flipChips(chipsRef.current, chipRects.current, lastSwap.current && lastSwap.current.out);
+    chipRects.current = null;
+    lastSwap.current = null;
+  });
 
   return (
     <section className="block">
@@ -395,7 +666,7 @@ function ArtistTrajectory({ active, refreshVersion = 0, win = "" }) {
             <span className="card-meta">monthly plays · {artists.length} artists</span>
           </div>
         </div>
-        <p style={cardDesc}><b>Lines</b>: plays per month per artist. <b>Stream</b>: the same, stacked.</p>
+        <p style={cardDesc}><b>Lines</b>: plays per month per artist. <b>Stream</b>: the same, stacked. <b>Roll</b> moves the picks down your list, one artist at a time.</p>
         <div className="artist-picker">
           <div className="ap-search">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" /></svg>
@@ -403,13 +674,21 @@ function ArtistTrajectory({ active, refreshVersion = 0, win = "" }) {
             <span className="ap-count">{selCount} shown</span>
             <button className="ap-reset" onClick={shuffleArtists} title={`Pick ${TRAJECTORY_SEED} at random from all ${artists.length} artists`}>Shuffle</button>
             <button className="ap-reset" onClick={resetTop} title={`Reset to the ${TRAJECTORY_SEED} most-played`}>Top {TRAJECTORY_SEED}</button>
+            <button className={"ap-reset ap-roll" + (rolling ? " on" : "")} onClick={() => setRolling((r) => !r)} aria-pressed={rolling}
+              title="Every few seconds, drop the top pick and add the next artist down the list">
+              <span className="ap-roll-dot" aria-hidden="true" />{rolling ? "Rolling" : "Roll"}
+            </button>
           </div>
-          <div className="ap-chips">
+          <div className="ap-chips" ref={chipsRef}>
             {shownArtists.map((a) => {
               const on = !!(selected && selected.has(a.name));
-              const slot = on ? slots[a.name] : undefined;
+              // The incoming chip shows the colour it inherits from the outgoing one during the hand-off.
+              const leaving = swap && swap.out === a.name;
+              const arriving = swap && swap.in === a.name;
+              const slot = on ? slots[a.name] : arriving ? slots[swap.out] : undefined;
               return (
-                <button key={a.name} className={"ap-chip" + (on ? " on" : "")} onClick={() => toggleArtist(a.name)}
+                <button key={a.name} data-flip-key={a.name} onClick={() => toggleArtist(a.name)}
+                  className={"ap-chip" + (on ? " on" : "") + (leaving ? " leaving" : "") + (arriving ? " arriving" : "")}
                   style={slot != null ? { "--ap-color": `var(--artist-${slot + 1})` } : undefined}>
                   <span className="ap-dot"></span>{a.name}
                 </button>
@@ -420,7 +699,8 @@ function ArtistTrajectory({ active, refreshVersion = 0, win = "" }) {
             <p className="ap-more">{hiddenCount} more — type to narrow the list.</p>
           )}
         </div>
-        <div className="echart-wrap tall" ref={elRef} role="img" aria-label="Monthly plays for the selected artists" style={{ display: loading ? "none" : "block" }} />
+        <div className="echart-wrap tall" ref={elRef} role="img" aria-label="Monthly plays for the selected artists" style={{ display: loading ? "none" : "block" }}
+          onPointerEnter={(e) => { if (e.pointerType === "mouse") setHover(true); }} onPointerLeave={() => setHover(false)} />
         {loading && <ChartLoading height={560} />}
       </div>
     </section>
@@ -1588,9 +1868,6 @@ function _pctDiff(a, b) {
   const d = Math.round((a / b - 1) * 100);
   return d === 0 ? "same as the rest of the year" : `${d > 0 ? "+" : ""}${d}% vs your average`;
 }
-
-const prefersReducedMotion = () =>
-  !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 
 /* Fade-and-rise for a section the first time it scrolls into view. Without an
    IntersectionObserver (tests, old browsers) or under reduced motion it starts visible. */
