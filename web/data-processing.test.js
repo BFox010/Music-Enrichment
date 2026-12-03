@@ -463,3 +463,36 @@ test("windows and cube keep December with January and February", () => {
   delete rows[0].month;
   assert.equal(buildPlayWindows(rows, buildTrackIndex(tracks)).get(0).ls, 3);
 });
+
+test("moodWheelOrder keeps the wheel and files unknown moods after it", () => {
+  assert.deepEqual(moodWheelOrder(["Slow", "Zesty", "Happy", "Dark", "Calm"]), ["Happy", "Dark", "Slow", "Calm", "Zesty"]);
+});
+
+test("seasonHeadline names lifted moods and compares the vibe", () => {
+  const data = {
+    mood_profile: [
+      { mood: "Moody", share: 0.25, rest_share: 0.2 },   // x1.25
+      { mood: "Dark", share: 0.10, rest_share: 0.07 },   // x1.43
+      { mood: "Sad", share: 0.02, rest_share: 0.005 },   // too small a share to name
+      { mood: "Happy", share: 0.05, rest_share: 0.08 },
+    ],
+    vibe: { valence: 0.44, rest_valence: 0.49, energy: 0.695, rest_energy: 0.70 },
+  };
+  const h = seasonHeadline(data, "Winter");
+  assert.equal(h.title, "Winter runs Dark & Moody");
+  assert.equal(h.vibe, "darker than the rest of your year");
+  const flat = seasonHeadline({ mood_profile: [{ mood: "Moody", share: 0.2, rest_share: 0.2 }],
+    vibe: { valence: 0.5, rest_valence: 0.5, energy: 0.6, rest_energy: 0.6 } }, "Fall");
+  assert.equal(flat.title, "Fall keeps your usual balance");
+  assert.equal(flat.vibe, "the same energy as the rest of your year");
+  assert.equal(seasonHeadline({}, "Spring").vibe, null);
+  assert.equal(seasonHeadline({}, "Spring").title, "Not enough mood data for spring yet");
+  const only = seasonHeadline({ mood_profile: [{ mood: "Dark", share: 1, rest_share: 0 }, { mood: "Happy", share: 0, rest_share: 1 }] }, "Winter");
+  assert.equal(only.title, "Winter runs Dark", "a mood only this season has still leads");
+});
+
+test("compassRange pads close points and stays inside 0-1", () => {
+  assert.deepEqual(compassRange([0.70, 0.72], 0.1), [0.66, 0.76]);
+  assert.deepEqual(compassRange([0.02, 0.98], 0.1), [0, 1]);
+  assert.deepEqual(compassRange([null], 0.1), [0, 1]);
+});

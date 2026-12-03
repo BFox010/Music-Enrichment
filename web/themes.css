@@ -759,8 +759,6 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
 
 /* seasonal tabs (#144): each card carries the season's colour banner */
 .season-page .card { position: relative; overflow: hidden; }
-.season-page .season-album { grid-template-columns: 34px minmax(0, 1fr) auto; }
-.season-page .season-staples { grid-column: 1 / -1; }
 /* The banner sits on ::after, not ::before: ::before is the app-wide cursor
    spotlight (`.card::before`, further down). Sharing one pseudo-element made
    the cascade resolve per-property — the banner won `background`, the
@@ -776,17 +774,113 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
 .season-sub:first-of-type { margin-top: 4px; }
 .season-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .season-chips .tagchip { cursor: default; padding: 4px 9px; font-size: 12px; }
-.season-hero { font-size: 15px; line-height: 1.55; color: var(--text-2); text-align: center; max-width: 640px; margin: 0 auto 18px; }
-.season-hero b { color: var(--season, var(--accent)); font-weight: 700; }
 .season-page .seg button[aria-pressed="true"] { background: var(--season, var(--accent)); color: #0b0b10; }
 .season-chart { width: 100%; height: 240px; }
 .season-chart.short { height: 200px; }
-.season-defining { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
-.season-defining .season-sub { margin-top: 0; }
 .season-foot { font-size: 11.5px; color: var(--faint); text-align: center; margin: 4px 0 0; }
 .trk.clickable { cursor: pointer; border-radius: var(--radius-sm); }
 .trk.clickable:hover { background: var(--panel-2); }
-@media (max-width: 720px) { .season-defining { grid-template-columns: 1fr; } }
+
+/* Seasonal story. --season-c is registered so a tab switch fades the page from one season's
+   colour to the next instead of snapping. */
+@property --season-c { syntax: "<color>"; inherits: true; initial-value: #5b9dff; }
+.season-page { --season-c: var(--season, var(--accent)); transition: --season-c .8s ease; }
+.season-body { transition: opacity .2s ease; }
+.season-body.is-loading { opacity: .55; }
+.season-page .trk .trk-plays .mini > span { background: var(--season-c); }
+
+.reveal { opacity: 0; transform: translateY(18px); transition: opacity .7s ease, transform .7s cubic-bezier(.2,.7,.2,1); }
+.reveal.in { opacity: 1; transform: none; }
+/* Entrance animations inside a section wait for it to scroll into view. */
+.reveal:not(.in) * { animation-play-state: paused !important; }
+@keyframes s-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+.season-hero-card { padding: 30px 30px 22px;
+  background: radial-gradient(110% 80% at 0% 0%, color-mix(in oklab, var(--season-c) 24%, transparent), transparent 62%),
+              radial-gradient(70% 60% at 100% 100%, color-mix(in oklab, var(--season-c) 10%, transparent), transparent 70%), var(--panel); }
+.season-hero-text > * { animation: s-rise .6s cubic-bezier(.2,.7,.2,1) both; }
+.season-hero-text > :nth-child(2) { animation-delay: 80ms; }
+.season-hero-text > :nth-child(3) { animation-delay: 160ms; }
+.season-kicker { font-family: var(--font-mono); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--season-c); font-weight: 600; }
+.season-headline { font-family: var(--font-display); font-size: clamp(28px, 4vw, 44px); font-weight: 700; letter-spacing: -.02em; line-height: 1.08; margin: 8px 0 6px;
+  background: linear-gradient(95deg, var(--text) 30%, var(--season-c)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.season-vibe { font-size: 16px; color: var(--text-2); margin: 0; }
+.season-hero-charts { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; margin-top: 20px; }
+.season-radar { width: 100%; height: 340px; }
+.season-compass { width: 100%; height: 318px; }
+.season-key { margin-left: 10px; text-transform: none; letter-spacing: .02em; font-weight: 500; }
+.season-key i { display: inline-block; width: 14px; height: 0; margin: 0 5px 3px 8px; vertical-align: middle; }
+.season-key .k-season { border-top: 3px solid var(--season-c); }
+.season-key .k-rest { border-top: 1.5px dashed var(--muted-s); }
+.compass-key { display: flex; justify-content: center; gap: 14px; margin-top: 4px; font-size: 11.5px; color: var(--muted-s); }
+.compass-key span { display: inline-flex; align-items: center; gap: 6px; transition: color .3s; }
+.compass-key i { width: 8px; height: 8px; border-radius: 50%; background: var(--season); opacity: .6; }
+.compass-key .on { color: var(--text); font-weight: 600; }
+.compass-key .on i { opacity: 1; box-shadow: 0 0 8px var(--season); }
+.sstats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-top: 14px; padding-top: 18px; border-top: 1px solid var(--line); }
+.sstat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sstat-val { font-family: var(--font-display); font-size: 30px; font-weight: 700; color: var(--text); line-height: 1.1; }
+.sstat-label { font-size: 12.5px; color: var(--season-c); font-weight: 600; }
+.sstat-note { font-size: 11.5px; color: var(--muted-s); }
+
+.only-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.only-card { display: flex; align-items: center; gap: 13px; padding: 12px; background: var(--panel-2); border: var(--card-border); border-radius: var(--radius-sm); min-width: 0;
+  animation: s-rise .55s cubic-bezier(.2,.7,.2,1) both; animation-delay: calc(var(--i) * 70ms); }
+.only-art { position: relative; width: 64px; height: 64px; flex-shrink: 0; }
+.only-art svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.only-art circle { fill: none; stroke-width: 3; }
+.only-track { stroke: var(--line); }
+.only-arc { stroke: var(--season-c); stroke-linecap: round; stroke-dasharray: var(--pct) 100;
+  animation: only-arc 1.1s cubic-bezier(.2,.7,.2,1) both; animation-delay: calc(var(--i) * 70ms + 200ms); }
+@keyframes only-arc { from { stroke-dasharray: 0 100; } }
+.only-art .album-art { position: absolute; top: 9px; left: 9px; border-radius: 50%; }
+.only-meta { min-width: 0; }
+.only-name { font-size: 14px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.only-sub { font-size: 11.5px; color: var(--muted-s); margin-top: 2px; }
+.only-sub b { color: var(--season-c); }
+.only-track-name { font-size: 11.5px; color: var(--text-2); margin-top: 3px; font-style: italic; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.only-genres { margin-top: 16px; }
+.only-genres .season-sub { display: block; }
+
+.season-clock { width: 100%; height: 300px; }
+
+.srow { animation: s-rise .45s ease both; animation-delay: calc(var(--i) * 40ms); }
+.srow .album-art { border-radius: 6px; }
+.srow-meta { min-width: 0; }
+.srow .mini > span { width: var(--w); animation: s-grow .9s cubic-bezier(.2,.7,.2,1) both; animation-delay: calc(var(--i) * 45ms + 150ms); }
+@keyframes s-grow { from { width: 0; } }
+
+.streak { overflow-x: auto; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.streak-row { display: grid; grid-template-columns: minmax(150px, 2.2fr) repeat(var(--cols), minmax(30px, 1fr)) 34px; align-items: center; gap: 4px;
+  padding: 6px; border-bottom: 1px solid var(--line-soft); min-width: calc(200px + var(--cols) * 34px); }
+.streak-row.clickable { cursor: pointer; border-radius: var(--radius-sm); }
+.streak-row.clickable:hover { background: var(--panel-2); }
+.streak-head { border-bottom: 0; padding-bottom: 0; }
+.streak-year { font-family: var(--font-mono); font-size: 10px; color: var(--muted-s); text-align: center; white-space: nowrap; }
+.streak-meta { min-width: 0; }
+.streak-meta .trk-name, .streak-meta .trk-artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.streak-meta .trk-name { font-size: 13px; font-weight: 500; color: var(--text); }
+.streak-meta .trk-artist { font-size: 11.5px; color: var(--muted-s); margin-top: 1px; }
+.streak-cell { position: relative; display: grid; place-items: center; height: 28px; }
+.streak-cell::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--line-soft); }
+.streak-cell i { position: relative; z-index: 1; border-radius: 50%; background: var(--line); }
+.streak-cell.on i { background: var(--season-c); box-shadow: 0 0 10px color-mix(in oklab, var(--season-c) 55%, transparent);
+  animation: s-pop .5s cubic-bezier(.3,1.6,.5,1) both; animation-delay: var(--d); }
+@keyframes s-pop { from { transform: scale(0); opacity: 0; } }
+.streak-n { font-family: var(--font-mono); font-size: 12px; font-weight: 600; color: var(--text-2); text-align: right; }
+
+@media (max-width: 860px) {
+  .season-hero-charts { grid-template-columns: 1fr; }
+  .season-radar, .season-compass { height: 300px; }
+  .sstats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .season-hero-card { padding: 22px 16px 16px; }
+  .streak-row { grid-template-columns: minmax(104px, 2fr) repeat(var(--cols), minmax(20px, 1fr)) 24px; gap: 2px; min-width: calc(130px + var(--cols) * 22px); }
+  .streak-year { font-size: 8.5px; }
+  .only-grid { grid-template-columns: 1fr; }
+}
 /* Same ring for the keyboard-reachable chart targets and the selects (#119). */
 [role="button"]:focus-visible, table.tracks thead th[tabindex]:focus-visible,
 .fb-sort select:focus-visible, .fb-yr:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }

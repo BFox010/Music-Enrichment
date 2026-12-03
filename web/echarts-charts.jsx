@@ -1589,60 +1589,418 @@ function _pctDiff(a, b) {
   return d === 0 ? "same as the rest of the year" : `${d > 0 ? "+" : ""}${d}% vs your average`;
 }
 
-function SeasonHabitCharts({ data, color, active }) {
-  const hRef = useRef(null), dRef = useRef(null);
-  const hChart = useEChart(hRef), dChart = useEChart(dRef);
+const prefersReducedMotion = () =>
+  !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+/* Fade-and-rise for a section the first time it scrolls into view. Without an
+   IntersectionObserver (tests, old browsers) or under reduced motion it starts visible. */
+function useReveal() {
+  const ref = useRef(null);
+  const [shown, setShown] = useState(() => typeof IntersectionObserver === "undefined" || prefersReducedMotion());
+  useEffect(() => {
+    if (shown || !ref.current) return;
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { setShown(true); io.disconnect(); }
+    }, { rootMargin: "0px 0px -8% 0px" });
+    io.observe(ref.current);
+    return () => io.disconnect();
+  }, [shown]);
+  return [ref, shown];
+}
+
+function Reveal({ className = "", children, as: Tag = "section" }) {
+  const [ref, shown] = useReveal();
+  return <Tag ref={ref} className={"reveal " + className + (shown ? " in" : "")}>{children}</Tag>;
+}
+
+/* Counts up to `value` over ~0.9 s whenever it changes, from wherever it was. */
+function useCountUp(value) {
+  const [n, setN] = useState(0);
+  const from = useRef(0);
+  useEffect(() => {
+    if (prefersReducedMotion() || typeof requestAnimationFrame !== "function") { setN(value); from.current = value; return; }
+    const start = from.current, t0 = Date.now(), dur = 900;
+    let id;
+    const tick = () => {
+      const t = Math.min(1, (Date.now() - t0) / dur);
+      const v = start + (value - start) * (1 - Math.pow(1 - t, 3));
+      setN(v);
+      from.current = v;
+      if (t < 1) id = requestAnimationFrame(tick);
+    };
+    id = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(id);
+  }, [value]);
+  return n;
+}
+
+function SeasonStat({ value, digits = 0, suffix = "", label, note }) {
+  const n = useCountUp(value);
+  return (
+    <div className="sstat">
+      <span className="sstat-val num">{n.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })}{suffix}</span>
+      <span className="sstat-label">{label}</span>
+      {note && <span className="sstat-note">{note}</span>}
+    </div>
+  );
+}
+
+const seasonYearLabel = (season, y) => (season === "winter" ? `${y - 1}–${String(y).slice(2)}` : String(y));
+
+/* Mood fingerprint: every mood's share of the season against the rest of the year. The axes keep
+   one order for all four seasons (moodWheelOrder), so switching tabs morphs the shape in place. */
+function MoodRadar({ data, color, active }) {
+  const ref = useRef(null);
+  const chart = useEChart(ref);
+  useEffect(() => {
+    if (!active || !chart.current) return;
+    const profile = data.mood_profile || [];
+    if (!profile.length) { chart.current.clear(); return; }
+    const c = themeVars();
+    const by = new Map(profile.map((m) => [m.mood, m]));
+    const names = moodWheelOrder(profile.map((m) => m.mood));
+    const lifted = new Set(moodLifts(profile, 0.04).filter((m) => m.lift >= 1.08).map((m) => m.mood));
+    // Square-root radius: one dominant mood would otherwise flatten every other spoke to the centre.
+    const r = (v) => Math.sqrt(v);
+    const max = r(Math.max(...profile.map((m) => Math.max(m.share, m.rest_share)))) * 1.08;
+    chart.current.resize();
+    chart.current.setOption({
+      backgroundColor: "transparent",
+      animation: !prefersReducedMotion(), animationDurationUpdate: 800, animationEasingUpdate: "cubicInOut",
+      tooltip: {
+        trigger: "item", backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text, fontSize: 12 },
+        formatter: () => names.map((n) => {
+          const m = by.get(n);
+          const lift = m.rest_share ? m.share / m.rest_share : null;
+          return `${escapeHtml(n)} <b>${Math.round(m.share * 100)}%</b> <span style="opacity:.6">vs ${Math.round(m.rest_share * 100)}%${lift ? ` · ×${lift.toFixed(2)}` : ""}</span>`;
+        }).join("<br/>"),
+      },
+      radar: {
+        indicator: names.map((n) => ({ name: n, max })),
+        radius: "68%", center: ["50%", "53%"], splitNumber: 4,
+        axisName: {
+          color: c.muted, fontSize: 11,
+          formatter: (n) => (lifted.has(n) ? `{hi|${n}}` : n),
+          rich: { hi: { color, fontWeight: 700, fontSize: 12 } },
+        },
+        splitLine: { lineStyle: { color: c.line } },
+        splitArea: { areaStyle: { color: ["transparent"] } },
+        axisLine: { lineStyle: { color: c.line } },
+      },
+      series: [{
+        id: "moods", type: "radar", symbol: "none",
+        data: [
+          { name: "Rest of the year", value: names.map((n) => r(by.get(n).rest_share)),
+            lineStyle: { color: c.muted, width: 1.2, type: "dashed" }, areaStyle: { opacity: 0 } },
+          { name: "This season", value: names.map((n) => r(by.get(n).share)),
+            lineStyle: { color, width: 2.4 }, areaStyle: { color, opacity: 0.22 } },
+        ],
+      }],
+    });
+  }, [active, data, color, chart.current]);
+  return <div ref={ref} className="season-radar" role="img" aria-label="Share of each mood this season against the rest of the year" />;
+}
+
+const COMPASS_SEASONS = ["winter", "spring", "summer", "fall"];
+
+/* Every season on one energy × valence plane; a ring marks the open tab and glides between them. */
+function MoodCompass({ data, season, active }) {
+  const ref = useRef(null);
+  const chart = useEChart(ref);
+  useEffect(() => {
+    if (!active || !chart.current) return;
+    const comp = data.compass || {};
+    const pts = COMPASS_SEASONS.filter((k) => comp[k] && comp[k].energy != null && comp[k].valence != null);
+    if (!pts.length) { chart.current.clear(); return; }
+    const c = themeVars();
+    const css = getComputedStyle(document.documentElement);
+    const colorOf = (k) => css.getPropertyValue(`--season-${k}`).trim() || c.accent;
+    const xR = compassRange(pts.map((k) => comp[k].energy), 0.03);
+    const yR = compassRange(pts.map((k) => comp[k].valence), 0.03);
+    const here = comp[season];
+    const label = (k) => SEASON_TABS.find(([s]) => s === k)[1];
+    const axis = (name, range) => ({
+      type: "value", min: range[0], max: range[1], name, nameLocation: "middle", nameGap: name.startsWith("valence") ? 40 : 26,
+      nameTextStyle: { color: c.muted, fontSize: 10.5 },
+      axisLabel: { color: c.muted, fontSize: 9.5, formatter: (v) => v.toFixed(2) },
+      axisLine: { lineStyle: { color: c.line } }, splitLine: { lineStyle: { color: c.line, type: "dashed", opacity: 0.6 } },
+    });
+    chart.current.resize();
+    chart.current.setOption({
+      backgroundColor: "transparent",
+      animation: !prefersReducedMotion(), animationDurationUpdate: 800, animationEasingUpdate: "cubicInOut",
+      tooltip: {
+        trigger: "item", backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text, fontSize: 12 },
+        formatter: (p) => p.data && p.data.k
+          ? `<b>${label(p.data.k)}</b><br/>energy ${comp[p.data.k].energy.toFixed(3)}<br/>valence ${comp[p.data.k].valence.toFixed(3)}<br/>${comp[p.data.k].plays.toLocaleString()} plays`
+          : "",
+      },
+      grid: { top: 26, right: 20, bottom: 42, left: 58 },
+      xAxis: axis("energy  →  more driving", xR),
+      yAxis: axis("valence  →  brighter", yR),
+      series: [
+        {
+          id: "ring", type: "scatter", silent: true, z: 1,
+          data: here && here.energy != null ? [[here.energy, here.valence]] : [],
+          symbolSize: 46, itemStyle: { color: "transparent", borderColor: colorOf(season), borderWidth: 2, opacity: 0.9 },
+        },
+        {
+          id: "seasons", type: "scatter", z: 2,
+          data: pts.map((k) => ({
+            k, value: [comp[k].energy, comp[k].valence],
+            symbolSize: k === season ? 22 : 11,
+            itemStyle: { color: colorOf(k), opacity: k === season ? 1 : 0.55,
+              shadowBlur: k === season ? 18 : 0, shadowColor: colorOf(k) },
+            // Seasons can sit a few thousandths apart, so only the open one is labelled on the plot.
+            label: { show: k === season, formatter: label(k), position: "top", distance: 12, color: c.text, fontSize: 12.5, fontWeight: 700 },
+          })),
+        },
+      ],
+    });
+  }, [active, data, season, chart.current]);
+  return (
+    <>
+      <div ref={ref} className="season-compass" role="img" aria-label="Each season's mean energy and valence" />
+      <div className="compass-key" aria-hidden="true">
+        {COMPASS_SEASONS.map((k) => (
+          <span key={k} className={"season-" + k + (k === season ? " on" : "")}><i />{SEASON_TABS.find(([s]) => s === k)[1]}</span>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function SeasonHero({ data, season, name, color, active }) {
+  const head = seasonHeadline(data, name);
+  const vs = _pctDiff(data.plays_per_day, data.baseline_plays_per_day);
+  return (
+    <section className="block card season-hero-card">
+      <div className="season-hero-text" key={season}>
+        <span className="season-kicker">How {name.toLowerCase()} sounds</span>
+        <h2 className="season-headline">{head.title}</h2>
+        {head.vibe && <p className="season-vibe">{head.vibe[0].toUpperCase() + head.vibe.slice(1)}.</p>}
+      </div>
+      {head.known && <div className="season-hero-charts">
+        <div>
+          <div className="season-sub">Mood fingerprint <span className="season-key"><i className="k-season" />{name} <i className="k-rest" />rest of year</span></div>
+          <MoodRadar data={data} color={color} active={active} />
+        </div>
+        <div>
+          <div className="season-sub">Mood compass</div>
+          <MoodCompass data={data} season={season} active={active} />
+        </div>
+      </div>}
+      <div className="sstats">
+        <SeasonStat value={Math.round(data.share * 100)} suffix="%" label="of your listening" note={`${data.total.toLocaleString()} plays`} />
+        <SeasonStat value={data.plays_per_day} digits={1} label="plays a day" note={vs} />
+        <SeasonStat value={data.artists} label="artists" note="played this season" />
+        <SeasonStat value={data.discoveries} label="discoveries" note="tracks first heard now" />
+      </div>
+    </section>
+  );
+}
+
+/* Season share as a ring around the cover: the part of an artist's plays that land in this season. */
+function OnlyHere({ data, season, name, onOpen }) {
+  const rows = data.only_here || [];
+  const genres = ((data.defining && data.defining.genres) || []).filter((d) => d.lift >= SEASON_MIN_LIFT);
+  return (
+    <Reveal className="block">
+      <div className="card">
+        <div className="card-head norule"><h3 className="card-title">Only in {name.toLowerCase()}</h3><span className="card-meta">70%+ of their plays</span></div>
+        {rows.length ? (
+          <div className="only-grid">
+            {rows.map((a, i) => {
+              const src = a.artwork_url || artSrc(a.name, a.top_track && a.top_track.track);
+              return (
+                <div className="only-card" key={season + a.name} style={{ "--i": i, "--pct": a.season_share * 100 }}>
+                  <div className="only-art">
+                    <svg viewBox="0 0 64 64" aria-hidden="true">
+                      <circle cx="32" cy="32" r="29" className="only-track" />
+                      <circle cx="32" cy="32" r="29" className="only-arc" pathLength="100" />
+                    </svg>
+                    <AlbumArt album={a.name} src={src} size={46} />
+                  </div>
+                  <div className="only-meta">
+                    <div className="only-name">{a.name}</div>
+                    <div className="only-sub"><b>{Math.round(a.season_share * 100)}%</b> in {name.toLowerCase()} · {a.plays} plays</div>
+                    {a.top_track && <div className="only-track-name">{a.top_track.track}</div>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : <div className="dr-empty">No artist lives only in {name.toLowerCase()}: what you play here, you play all year.</div>}
+        {genres.length > 0 && (
+          <div className="only-genres">
+            <span className="season-sub">Leans {name.toLowerCase()}</span>
+            <div className="season-chips">
+              {genres.map((d) => <span className="tagchip" key={d.name} title={`${d.plays} plays this season`}>{d.name}<span className="tc-n num">×{d.lift.toFixed(1)}</span></span>)}
+            </div>
+          </div>
+        )}
+      </div>
+    </Reveal>
+  );
+}
+
+/* A 24-hour clock (midnight at the top) and the week, each against the year-round shape. */
+function SeasonRhythm({ data, name, color, active }) {
+  const cRef = useRef(null), dRef = useRef(null);
+  const clock = useEChart(cRef), week = useEChart(dRef);
   useEffect(() => {
     if (!active) return;
-    if (!data) {
-      hChart.current?.clear();
-      dChart.current?.clear();
-      return;
-    }
     const c = themeVars();
-    const tip = { trigger: "axis", backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text } };
-    const axis = { axisLine: { lineStyle: { color: c.line } }, axisTick: { show: false }, axisLabel: { color: c.muted, fontSize: 10 } };
-    const legend = { top: 0, right: 0, textStyle: { color: c.text2, fontSize: 11 }, itemWidth: 14, itemHeight: 8 };
+    const tip = { backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text } };
     const round = (v) => Math.round(v * 10) / 10;
-    if (hChart.current) {
-      hChart.current.resize();
-      hChart.current.setOption({
-        backgroundColor: "transparent", tooltip: tip, legend,
-        grid: { top: 30, bottom: 24, left: 36, right: 8 },
-        xAxis: { type: "category", data: Array.from({ length: 24 }, (_, h) => `${h}:00`), ...axis,
-          axisLabel: { ...axis.axisLabel, interval: 5 } },
-        yAxis: { type: "value", ...axis, splitLine: { lineStyle: { color: c.line, type: "dashed" } } },
+    const hours = data.hours || [], base = (data.baseline_hours || []).map(round);
+    if (clock.current) {
+      clock.current.resize();
+      clock.current.setOption({
+        backgroundColor: "transparent",
+        animation: !prefersReducedMotion(), animationDurationUpdate: 700, animationEasingUpdate: "cubicInOut",
+        tooltip: { ...tip, trigger: "axis", axisPointer: { type: "shadow" } },
+        polar: { radius: ["14%", "80%"] },
+        angleAxis: {
+          type: "category", data: Array.from({ length: 24 }, (_, h) => `${h}:00`), startAngle: 90 + 7.5,
+          axisLine: { lineStyle: { color: c.line } }, axisTick: { show: false },
+          axisLabel: { color: c.muted, fontSize: 10, interval: 2, formatter: (v) => v.replace(":00", "h") },
+          splitLine: { show: true, lineStyle: { color: c.line, opacity: 0.4 } },
+        },
+        radiusAxis: { axisLine: { show: false }, axisLabel: { show: false }, axisTick: { show: false }, splitLine: { lineStyle: { color: c.line, type: "dashed", opacity: 0.5 } } },
         series: [
-          { name: "This season", type: "line", data: data.hours, smooth: 0.3, symbol: "none", lineStyle: { color, width: 2.4 }, itemStyle: { color }, areaStyle: { color, opacity: 0.14 } },
-          { name: "Year-round", type: "line", data: data.baseline_hours.map(round), smooth: 0.3, symbol: "none", lineStyle: { color: c.muted, width: 1.4, type: "dashed" }, itemStyle: { color: c.muted } },
+          { id: "season", name: name, type: "bar", coordinateSystem: "polar", data: hours, barCategoryGap: "18%",
+            itemStyle: { color, borderRadius: 3 }, animationDelay: (i) => i * 25 },
+          { id: "base", name: "Year-round", type: "line", coordinateSystem: "polar", data: base,
+            symbol: "none", smooth: 0.3, lineStyle: { color: c.text2, width: 1.3, type: "dashed", opacity: 0.8 } },
         ],
-      }, true);
+      });
     }
-    if (dChart.current) {
-      dChart.current.resize();
-      dChart.current.setOption({
-        backgroundColor: "transparent", tooltip: tip, legend,
-        grid: { top: 30, bottom: 24, left: 36, right: 8 },
-        xAxis: { type: "category", data: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], ...axis },
-        yAxis: { type: "value", ...axis, splitLine: { lineStyle: { color: c.line, type: "dashed" } } },
+    if (week.current) {
+      week.current.resize();
+      week.current.setOption({
+        backgroundColor: "transparent",
+        animation: !prefersReducedMotion(), animationDurationUpdate: 700, animationEasingUpdate: "cubicInOut",
+        tooltip: { ...tip, trigger: "axis" },
+        grid: { top: 14, bottom: 24, left: 38, right: 8 },
+        xAxis: { type: "category", data: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], axisLine: { lineStyle: { color: c.line } }, axisTick: { show: false }, axisLabel: { color: c.muted, fontSize: 10 } },
+        yAxis: { type: "value", axisLabel: { color: c.muted, fontSize: 10 }, splitLine: { lineStyle: { color: c.line, type: "dashed" } } },
         series: [
-          { name: "This season", type: "bar", data: data.dow, barWidth: "55%", itemStyle: { color, borderRadius: [3, 3, 0, 0] } },
-          { name: "Year-round", type: "line", data: data.baseline_dow.map(round), symbol: "circle", symbolSize: 5, lineStyle: { color: c.muted, width: 1.4, type: "dashed" }, itemStyle: { color: c.muted } },
+          { id: "season", name, type: "bar", data: data.dow || [], barWidth: "52%", itemStyle: { color, borderRadius: [4, 4, 0, 0] }, animationDelay: (i) => i * 60 },
+          { id: "base", name: "Year-round", type: "line", data: (data.baseline_dow || []).map(round), symbol: "circle", symbolSize: 5,
+            lineStyle: { color: c.text2, width: 1.3, type: "dashed" }, itemStyle: { color: c.text2 } },
         ],
-      }, true);
+      });
     }
-  }, [active, data, color, hChart.current, dChart.current]);
+  }, [active, data, color, name, clock.current, week.current]);
+  const peak = (data.hours || []).reduce((best, v, h, a) => (v > a[best] ? h : best), 0);
   return (
-    <div className="grid g-2">
-      <div className="card">
-        <div className="card-head norule"><h3 className="card-title">Time of day</h3></div>
-        <div ref={hRef} className="season-chart" role="img" aria-label="Plays by hour, this season against year-round" />
+    <Reveal className="block">
+      <div className="grid g-2">
+        <div className="card">
+          <div className="card-head norule"><h3 className="card-title">When {name.toLowerCase()} plays</h3><span className="card-meta">peak {peak}:00 UTC</span></div>
+          <div ref={cRef} className="season-clock" role="img" aria-label="Plays by hour on a 24-hour clock, this season against year-round" />
+        </div>
+        <div className="card">
+          <div className="card-head norule"><h3 className="card-title">Through the week</h3><span className="card-meta">bars {name.toLowerCase()} · dashes year-round</span></div>
+          <div ref={dRef} className="season-chart" role="img" aria-label="Plays by weekday, this season against year-round" />
+        </div>
       </div>
-      <div className="card">
-        <div className="card-head norule"><h3 className="card-title">Day of week</h3></div>
-        <div ref={dRef} className="season-chart" role="img" aria-label="Plays by weekday, this season against year-round" />
-      </div>
+    </Reveal>
+  );
+}
+
+const SEASON_TOP = 10;
+
+function SeasonTops({ data, season, onOpen }) {
+  const tracks = (data.top_tracks || []).slice(0, SEASON_TOP);
+  const albums = (data.top_albums || []).slice(0, SEASON_TOP);
+  const tmax = tracks[0]?.plays || 1, amax = albums[0]?.plays || 1;
+  const openTrack = (t) => onOpen && t.id && onOpen({ kind: "track", id: t.id, title: t.track, artist: t.artist });
+  const row = (key, i, art, title, sub, plays, max, open, label) => (
+    <div className={"trk srow" + (open ? " clickable" : "")} key={season + key} style={{ "--i": i, "--w": (plays / max) * 100 + "%" }}
+         {...(open ? pressable(open, { label }) : {})}>
+      <span className="trk-rank num">{i + 1}</span>
+      {art}
+      <div className="srow-meta"><div className="trk-name">{title}</div><div className="trk-artist">{sub}</div></div>
+      <div className="trk-plays"><div className="mini"><span /></div><span className="pc num">{plays}</span></div>
     </div>
+  );
+  return (
+    <Reveal className="block">
+      <div className={"grid" + (albums.length ? " g-2" : "")}>
+        <div className="card">
+          <div className="card-head norule"><h3 className="card-title">Most played tracks</h3><span className="card-meta">top {tracks.length}</span></div>
+          <div className="tracklist">
+            {tracks.map((t, i) => row(t.id || t.artist + t.track, i,
+              <AlbumArt album={t.track} src={t.artwork_url || artSrc(t.artist, t.track)} size={34} />,
+              t.track, t.artist, t.plays, tmax, onOpen && t.id ? () => openTrack(t) : null, "Open history for " + t.track))}
+          </div>
+        </div>
+        {albums.length > 0 && (
+          <div className="card">
+            <div className="card-head norule"><h3 className="card-title">Most played albums</h3><span className="card-meta">top {albums.length}</span></div>
+            <div className="tracklist">
+              {albums.map((a, i) => row(a.id || albumId(a.artist, a.album), i,
+                <AlbumArt album={a.album} src={a.artwork_url} size={34} />,
+                a.album, a.artist, a.plays, amax,
+                onOpen && a.id ? () => onOpen({ kind: "album", id: a.id, title: a.album, artist: a.artist, artwork: a.artwork_url }) : null,
+                "Open history for " + a.album))}
+            </div>
+          </div>
+        )}
+      </div>
+    </Reveal>
+  );
+}
+
+/* Staples as a streak grid: one row per track, one column per season-year, a dot sized by that
+   year's plays. Read across a row to see a song come back. */
+function SeasonStaples({ data, season, name, onOpen }) {
+  const staples = data.staples || [];
+  const cols = data.season_years && data.season_years.length
+    ? data.season_years
+    : [...new Set(staples.flatMap((t) => t.years || []))].sort((a, b) => a - b);
+  const max = Math.max(1, ...staples.flatMap((t) => Object.values(t.by_year || {})));
+  const open = (t) => onOpen && t.id && onOpen({ kind: "track", id: t.id, title: t.track, artist: t.artist });
+  return (
+    <Reveal className="block">
+      <div className="card">
+        <div className="card-head norule"><h3 className="card-title">{name} staples</h3><span className="card-meta">back in 3+ {name.toLowerCase()}s</span></div>
+        {staples.length ? (
+          <div className="streak" style={{ "--cols": cols.length }}>
+            <div className="streak-row streak-head" aria-hidden="true">
+              <span />
+              {cols.map((y) => <span key={y} className="streak-year">{seasonYearLabel(season, y)}</span>)}
+              <span />
+            </div>
+            {staples.map((t, r) => {
+              const by = t.by_year || {};
+              const has = new Set(t.years || []);
+              const plays = (y) => by[y] ?? by[String(y)] ?? (has.has(y) ? 1 : 0);
+              // The dots are visual; this is the same data as text for screen readers and the row's name.
+              const spoken = cols.filter((y) => plays(y)).map((y) => `${seasonYearLabel(season, y)}: ${plays(y)} plays`).join(", ");
+              return (
+                <div className={"streak-row" + (onOpen && t.id ? " clickable" : "")} key={season + (t.id || t.artist + t.track)}
+                     {...(onOpen && t.id ? pressable(() => open(t), { label: `Open history for ${t.track}. ${spoken}` }) : {})}>
+                  <div className="streak-meta"><div className="trk-name">{t.track}</div><div className="trk-artist">{t.artist}</div><span className="sr-only">{spoken}</span></div>
+                  {cols.map((y, ci) => {
+                    const n = plays(y);
+                    const size = n ? 8 + 14 * Math.sqrt(n / max) : 5;
+                    return (
+                      <span key={y} className={"streak-cell" + (n ? " on" : "")} aria-hidden="true" title={n ? `${seasonYearLabel(season, y)}: ${n} plays` : undefined}>
+                        <i style={{ width: size, height: size, "--d": (r * 40 + ci * 70) + "ms" }} />
+                      </span>
+                    );
+                  })}
+                  <span className="streak-n num">{(t.years || []).length}×</span>
+                </div>
+              );
+            })}
+          </div>
+        ) : <div className="dr-empty">Nothing you've come back to in three different {name.toLowerCase()}s yet.</div>}
+      </div>
+    </Reveal>
   );
 }
 
@@ -1653,18 +2011,25 @@ function SeasonYears({ years, color, active }) {
     if (!active || !chart.current) return;
     if (!years?.length) { chart.current.clear(); return; }
     const c = themeVars();
+    const peak = Math.max(...years.map((y) => y.plays));
     chart.current.resize();
     chart.current.setOption({
       backgroundColor: "transparent",
+      animation: !prefersReducedMotion(), animationDurationUpdate: 700, animationEasingUpdate: "cubicInOut",
       tooltip: { trigger: "axis", backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text },
         formatter: (p) => { const y = years[p[0].dataIndex]; return `${escapeHtml(y.label)}: ${y.plays} plays${y.top_artist ? `<br>Top artist: ${escapeHtml(y.top_artist)}` : ""}`; } },
-      grid: { top: 12, bottom: 24, left: 40, right: 8 },
+      grid: { top: 34, bottom: 24, left: 40, right: 8 },
       xAxis: { type: "category", data: years.map((y) => y.label), axisLine: { lineStyle: { color: c.line } }, axisTick: { show: false }, axisLabel: { color: c.muted, fontSize: 10 } },
       yAxis: { type: "value", axisLabel: { color: c.muted, fontSize: 10 }, splitLine: { lineStyle: { color: c.line, type: "dashed" } } },
-      series: [{ type: "bar", data: years.map((y) => y.plays), barMaxWidth: 34, itemStyle: { color, borderRadius: [3, 3, 0, 0] } }],
+      series: [{
+        id: "years", type: "bar", barMaxWidth: 40, animationDelay: (i) => i * 90,
+        data: years.map((y) => ({ value: y.plays, itemStyle: { color, opacity: y.plays === peak ? 1 : 0.6, borderRadius: [4, 4, 0, 0] } })),
+        label: { show: true, position: "top", color: c.text2, fontSize: 10.5, width: 96, overflow: "truncate",
+          formatter: (p) => years[p.dataIndex].top_artist || "" },
+      }],
     }, true);
   }, [active, years, color, chart.current]);
-  return <div ref={ref} className="season-chart short" role="img" aria-label="Plays in this season, year by year" />;
+  return <div ref={ref} className="season-chart short" role="img" aria-label="Plays in this season, year by year, with each year's top artist" />;
 }
 
 // A lift near 1 is the season's usual share, not something that defines it.
@@ -1673,8 +2038,12 @@ const SEASON_MIN_LIFT = 1.1;
 function SeasonalPage({ active, refreshVersion = 0, onOpen }) {
   const [season, setSeason] = useState(() => _seasonFromHash() || defaultSeason());
   const [response, setResponse] = useState(null);
+  // The last season that loaded stays on screen while the next one fetches, so charts morph
+  // between seasons instead of dropping to a skeleton.
+  const [shown, setShown] = useState(null);
   const current = response?.season === season && response?.version === refreshVersion ? response : null;
   const { data, error } = current || {};
+  useEffect(() => { if (data) setShown({ season, data }); }, [data, season]);
 
   useEffect(() => {
     if (!active) return;
@@ -1708,112 +2077,37 @@ function SeasonalPage({ active, refreshVersion = 0, onOpen }) {
   }, [active, season, refreshVersion]);
 
   const pick = (s) => { setSeason(s); history.replaceState(null, "", "#seasonal/" + s); };
-  const name = (SEASON_TABS.find(([k]) => k === season) || SEASON_TABS[0])[1];
-  const color = (typeof getComputedStyle === "function" && getComputedStyle(document.documentElement).getPropertyValue(`--season-${season}`).trim()) || themeVars().accent;
-  const open = (t) => onOpen && t.id && onOpen({ kind: "track", id: t.id, title: t.track, artist: t.artist });
+  const view = data ? { season, data } : !error && shown && shown.data.total ? shown : null;
+  const vSeason = view ? view.season : season;
+  const name = (SEASON_TABS.find(([k]) => k === vSeason) || SEASON_TABS[0])[1];
+  const color = (typeof getComputedStyle === "function" && getComputedStyle(document.documentElement).getPropertyValue(`--season-${vSeason}`).trim()) || themeVars().accent;
 
   let body;
   if (error) body = <div className="empty"><div className="big">Couldn't load {name.toLowerCase()}</div><div>{error}</div></div>;
-  else if (!data) body = <ChartLoading height={360} />;
-  else if (!data.total) body = <div className="empty"><div className="big">No {name.toLowerCase()} plays yet</div><div>Nothing in your history falls in this season.</div></div>;
+  else if (!view) body = <ChartLoading height={360} />;
+  else if (!view.data.total) body = <div className="empty"><div className="big">No {name.toLowerCase()} plays yet</div><div>Nothing in your history falls in this season.</div></div>;
   else {
-    const vs = _pctDiff(data.plays_per_day, data.baseline_plays_per_day);
-    const tmax = data.top_tracks[0]?.plays || 1;
-    const albums = data.top_albums || [];
-    const amax = albums[0]?.plays || 1;
+    const d = view.data;
     body = (
-      <>
-        <p className="season-hero">
-          {name} holds <b>{Math.round(data.share * 100)}%</b> of your listening: <b>{data.plays_per_day.toFixed(1)}</b> plays a day when you listen{vs ? <>, {vs}</> : null}.
-        </p>
-        <div className="kpis">
-          <Kpi label="Plays" val={data.total.toLocaleString()} sub={`${data.years.length} season${data.years.length === 1 ? "" : "s"} of history`} />
-          <Kpi label="Active days" val={data.active_days.toLocaleString()} sub="days with a play" />
-          <Kpi label="Artists" val={data.artists.toLocaleString()} sub="played this season" />
-          <Kpi label="Discoveries" val={data.discoveries.toLocaleString()} sub="tracks first heard now" />
-        </div>
-        <section className="block">
+      <div className={"season-body" + (view.season !== season ? " is-loading" : "")}>
+        <SeasonHero data={d} season={vSeason} name={name} color={color} active={active} />
+        <OnlyHere data={d} season={vSeason} name={name} onOpen={onOpen} />
+        <SeasonRhythm data={d} name={name} color={color} active={active} />
+        <SeasonTops data={d} season={vSeason} onOpen={onOpen} />
+        <SeasonStaples data={d} season={vSeason} name={name} onOpen={onOpen} />
+        <Reveal className="block">
           <div className="card">
-            <div className="card-head norule"><h3 className="card-title">{name}, year by year</h3><span className="card-meta">plays</span></div>
-            <SeasonYears years={data.years} color={color} active={active} />
+            <div className="card-head norule"><h3 className="card-title">{name} through the years</h3><span className="card-meta">plays · top artist</span></div>
+            <SeasonYears years={d.years} color={color} active={active} />
           </div>
-        </section>
-        <section className="block"><SeasonHabitCharts data={data} color={color} active={active} /></section>
-        <section className="block">
-          <div className="card">
-            <div className="card-head norule"><h3 className="card-title">What makes it {name.toLowerCase()}</h3></div>
-            <p style={cardDesc}>Share vs. the rest of the year (×2 = double). 10+ plays.</p>
-            <div className="season-defining">
-              {[["genres", "Genres"], ["moods", "Moods"], ["artists", "Artists"]].map(([k, l]) => (
-                <div key={k}>
-                  <div className="season-sub">{l}</div>
-                  <div className="season-chips">
-                    {data.defining[k].some((d) => d.lift >= SEASON_MIN_LIFT)
-                      ? data.defining[k].filter((d) => d.lift >= SEASON_MIN_LIFT).map((d) => (
-                          <span className={"tagchip" + (k === "moods" ? " mood-chip" : "")} key={d.name} style={k === "moods" ? { "--mood": moodColor(d.name) } : undefined}
-                                title={`${d.plays} plays this season`}>{d.name}<span className="tc-n num">×{d.lift.toFixed(1)}</span></span>
-                        ))
-                      : <span className="dr-empty">Nothing stands out</span>}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-        <section className="block">
-          <div className="grid g-2">
-            <div className="card">
-              <div className="card-head norule"><h3 className="card-title">Most played tracks</h3><span className="card-meta">top {data.top_tracks.length}</span></div>
-              <div className="tracklist">
-                {data.top_tracks.map((t, i) => (
-                  <div className={"trk" + (onOpen && t.id ? " clickable" : "")} key={t.id || t.artist + t.track}
-                       {...(onOpen && t.id ? pressable(() => open(t), { label: "Open history for " + t.track }) : {})}>
-                    <span className="trk-rank num">{i + 1}</span>
-                    <div style={{ minWidth: 0 }}><div className="trk-name">{t.track}</div><div className="trk-artist">{t.artist}</div></div>
-                    <div className="trk-plays"><div className="mini"><span style={{ width: (t.plays / tmax) * 100 + "%" }}></span></div><span className="pc num">{t.plays}</span></div>
-                  </div>
-                ))}
-              </div>
-            </div>
-            {albums.length > 0 && (
-              <div className="card">
-                <div className="card-head norule"><h3 className="card-title">Most played albums</h3><span className="card-meta">top {albums.length}</span></div>
-                <div className="tracklist">
-                  {albums.map((a) => (
-                    <div className={"trk season-album" + (onOpen && a.id ? " clickable" : "")} key={a.id || albumId(a.artist, a.album)}
-                         {...(onOpen && a.id ? pressable(() => onOpen({ kind: "album", id: a.id, title: a.album, artist: a.artist, artwork: a.artwork_url }), { label: "Open history for " + a.album }) : {})}>
-                      <AlbumArt album={a.album} src={a.artwork_url} size={34} />
-                      <div className="album-meta"><div className="trk-name">{a.album}</div><div className="trk-artist">{a.artist}</div></div>
-                      <div className="trk-plays"><div className="mini"><span style={{ width: (a.plays / amax) * 100 + "%" }} /></div><span className="pc num">{a.plays}</span></div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-            <div className={"card" + (albums.length ? " season-staples" : "")}>
-              <div className="card-head norule"><h3 className="card-title">{name} staples</h3><span className="card-meta">3+ {name.toLowerCase()}s</span></div>
-              {data.staples.length ? (
-                <div className="tracklist">
-                  {data.staples.map((t) => (
-                    <div className={"trk" + (onOpen && t.id ? " clickable" : "")} key={t.id || t.artist + t.track}
-                         {...(onOpen && t.id ? pressable(() => open(t), { label: "Open history for " + t.track }) : {})}>
-                      <span className="trk-rank num">{t.years.length}×</span>
-                      <div style={{ minWidth: 0 }}><div className="trk-name">{t.track}</div><div className="trk-artist">{t.artist} · {t.years.map((y) => (season === "winter" ? `${y - 1}–${String(y).slice(2)}` : y)).join(", ")}</div></div>
-                      <div className="trk-plays"><span className="pc num">{t.plays}</span></div>
-                    </div>
-                  ))}
-                </div>
-              ) : <div className="dr-empty">Nothing you've come back to in three different {name.toLowerCase()}s yet.</div>}
-            </div>
-          </div>
-        </section>
+        </Reveal>
         <p className="season-foot">Winter = Dec–Feb, counted in the year it ends. Times in UTC.</p>
-      </>
+      </div>
     );
   }
 
   return (
-    <div className={"season-page season-" + season}>
+    <div className={"season-page season-" + vSeason}>
       <div className="slicer">
         <div className="seg" role="tablist" aria-label="Season">
           {SEASON_TABS.map(([k, l]) => (

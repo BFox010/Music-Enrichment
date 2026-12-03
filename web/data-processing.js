@@ -626,3 +626,54 @@ function orderPickerChips(ranked, selected, query, limit) {
   const room = Math.max(0, limit - picked.length);
   return { chips: picked.concat(rest.slice(0, room)), picked, hidden: Math.max(0, rest.length - room) };
 }
+
+/* Radar order for mood axes: bright and energetic round to dark and slow, so neighbours on the
+   wheel are related moods. Moods the classifier adds later follow alphabetically. */
+const MOOD_WHEEL = ["Happy", "Sunny", "Uplifting", "Love", "Groove", "Dance", "Hype", "Fast",
+  "Heavy Bass", "Dark", "Moody", "Sad", "Heartbreak", "Slow"];
+function moodWheelOrder(names) {
+  const known = MOOD_WHEEL.filter((m) => names.includes(m));
+  return known.concat(names.filter((m) => !MOOD_WHEEL.includes(m)).sort());
+}
+
+/* Moods a season leans into: lift = season share / rest-of-year share, for moods holding at
+   least `minShare` of the season; a mood the rest of the year never has lifts by Infinity.
+   Rows { mood, share, rest_share } as /api/seasonal sends them. */
+function moodLifts(profile, minShare) {
+  return (profile || [])
+    .filter((m) => m.share > 0 && m.share >= minShare)
+    .map((m) => ({ mood: m.mood, share: m.share, lift: m.rest_share > 0 ? m.share / m.rest_share : Infinity }))
+    .sort((a, b) => b.lift - a.lift || b.share - a.share);
+}
+
+/* The Seasonal hero's sentence pair. `title` names up to two moods lifted by 8% or more;
+   `vibe` compares mean valence and energy (0–1) with the rest of the year, null if unknown. */
+function seasonHeadline(data, name) {
+  const profile = (data && data.mood_profile) || [];
+  // Without tagged plays on both sides there is nothing to compare: say so rather than "usual balance".
+  const known = profile.some((m) => m.share > 0) && profile.some((m) => m.rest_share > 0);
+  const lifted = known ? moodLifts(profile, 0.04).filter((m) => m.lift >= 1.08).slice(0, 2) : [];
+  const title = !known ? `Not enough mood data for ${name.toLowerCase()} yet` : lifted.length
+    ? `${name} runs ${lifted.map((m) => m.mood).join(" & ")}`
+    : `${name} keeps your usual balance`;
+  const v = data && data.vibe;
+  let vibe = null;
+  if (v && v.valence != null && v.rest_valence != null && v.energy != null && v.rest_energy != null) {
+    const dv = v.valence - v.rest_valence, de = v.energy - v.rest_energy, t = 0.01;
+    const words = [dv > t ? "brighter" : dv < -t ? "darker" : null, de > t ? "more driving" : de < -t ? "softer" : null]
+      .filter(Boolean);
+    vibe = words.length ? `${words.join(" and ")} than the rest of your year` : "the same energy as the rest of your year";
+  }
+  return { title, vibe, lifted, known };
+}
+
+/* Axis bounds that frame every point with room to spare; values are 0–1 audio features.
+   Seasons sit close together, so a fixed 0–1 axis would stack them on one spot. */
+function compassRange(values, minSpan) {
+  const v = values.filter((x) => typeof x === "number" && isFinite(x));
+  if (!v.length) return [0, 1];
+  let lo = Math.min(...v), hi = Math.max(...v);
+  const pad = Math.max((hi - lo) * 0.35, (minSpan - (hi - lo)) / 2, 0);
+  lo = Math.max(0, lo - pad); hi = Math.min(1, hi + pad);
+  return [Math.floor(lo * 100 + 1e-9) / 100, Math.ceil(hi * 100 - 1e-9) / 100];
+}
