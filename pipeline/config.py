@@ -13,6 +13,8 @@ REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 # ── Canonical data files ──
 TRACKS_PATH: Path = REPO_ROOT / "tracks.jsonl"
 SCROBBLES_PATH: Path = REPO_ROOT / "scrobbles.jsonl"
+# Scrobbles proven not to be listening; ingest and sync skip them. See pipeline/exclusions.py.
+SCROBBLE_EXCLUSIONS_PATH: Path = REPO_ROOT / "scrobble_exclusions.jsonl"
 
 # ── Intermediate per-phase outputs (gitignored) ──
 TRACKS_SKELETON_PATH: Path = REPO_ROOT / "tracks_skeleton.jsonl"
