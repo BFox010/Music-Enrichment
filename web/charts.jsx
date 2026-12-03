@@ -1,6 +1,17 @@
 /* Presentational chart components. All styling via themes.css classNames + CSS vars. */
 const { useMemo, useState, useRef, useLayoutEffect } = React;
 
+function topEntries(map, n) {
+  return Object.entries(map).sort((a, b) => b[1] - a[1]).slice(0, n).map(([key, value]) => ({ key, value }));
+}
+
+// Split one play across its labels so tracks with more labels carry the same weight.
+function addPlayMass(bucket, keys, plays) {
+  if (!keys?.length || plays <= 0) return;
+  const share = plays / keys.length;
+  for (const k of keys) bucket[k] = (bucket[k] || 0) + share;
+}
+
 /* ── mood colour identity ──
    Pinned by name, not by rank position like genres: a mood must be the same
    colour on every surface (bar, chip, table cell), and those rank differently.
@@ -494,112 +505,218 @@ function AudioFeatureExtremes({ tracks, isInWindow = () => true, n = 100 }) {
   );
 }
 
-/* ── Mood distribution ── */
-function MoodBars({ items, max, activeKey, onPick }) {
-  /* Each bar splits the curated share (OWNER_MOOD_SOURCES in dashboard.jsx)
-     from the classifier-inferred share. The classifier may emit only the moods
-     it can predict, so those draw on one more source than the withheld ones;
-     without the split that asymmetry reads as a fact about your taste. */
-  const ref = useFlipRows(items.map((m) => m.key).join("|"));
+function genreListeningBaseline(tracks, playAll) {
+  const moods = Object.create(null), genres = Object.create(null);
+  let moodTotal = 0, genreTotal = 0;
+  for (const track of tracks) {
+    const plays = playAll(track);
+    if (plays <= 0) continue;
+    addPlayMass(moods, track.moods, plays);
+    addPlayMass(genres, track.genres, plays);
+    if (track.moods?.length) moodTotal += plays;
+    if (track.genres?.length) genreTotal += plays;
+  }
+  return { moods, genres, moodTotal, genreTotal };
+}
+
+function GenresStat({ label, item, total, pastValue, pastTotal, color }) {
+  const share = item.value / total * 100;
+  const delta = pastTotal ? Math.round(share - (pastValue || 0) / pastTotal * 100) : null;
+  const name = `${label} · ${item.key}`;
+  const unit = label === "Top mood" ? "mood-tagged plays" : "genre-tagged plays";
   return (
-    <div className="moods" ref={ref}>
-      {items.map((m) => {
-        const pct = (v) => (max ? (v / max) * 100 : 0);
-        const owned = m.owned != null ? m.owned : m.value;
-        const inferred = Math.max(0, m.value - owned);
-        const inferredPct = m.value > 0 ? Math.round((inferred / m.value) * 100) : 0;
+    <div className="genres-stat" style={{ "--genres-color": color }}
+         title={`${name}. Share of ${unit}. Deltas are percentage points vs all time.`}>
+      <span className="genres-stat-label">{name}</span>
+      <strong className="genres-stat-value num">{Math.round(share)}%</strong>
+      {delta !== null && <span className="genres-stat-delta num">{delta > 0 ? "+" : ""}{delta} pts vs all time</span>}
+    </div>
+  );
+}
+
+function GenresPage({ agg, tracks, playOf, playAll, timeframe, label, colors, filters, onFilter }) {
+  const { moods, taggedPlays, moodCoverage, genresTop, genreTotal, genreCount } = agg;
+  const compare = timeframe !== "all";
+  const baseline = useMemo(() => compare ? genreListeningBaseline(tracks, playAll) : null, [compare, tracks, playAll]);
+  const tags = useMemo(() => {
+    const counts = Object.create(null);
+    for (const t of tracks) addPlayMass(counts, [...(t.tags || []), ...(t.styles || [])], playOf(t));
+    return topEntries(counts, 24);
+  }, [tracks, playOf]);
+  const mood = moods[0];
+  const genre = genresTop.find((g) => g.key !== "Other");
+  const moodTint = moodColor(mood?.key);
+  const genreTint = colors[genre?.key] || "var(--accent)";
+
+  return (
+    <div className="genres-page" style={{ "--genres-mood": moodTint, "--genres-genre": genreTint }}>
+      <Reveal className="card genres-hero">
+        <div className="genres-period">{label}</div>
+        <h2 className="genres-headline" title="Leading mood and genre by play share">
+          {mood && <strong>{mood.key}</strong>}
+          {mood && genre && <span> &amp; </span>}
+          {genre && <strong>{genre.key}</strong>}
+          {!mood && !genre && "None"}
+        </h2>
+        {(mood || genre) && (
+          <div className="genres-stats">
+            {mood && <GenresStat label="Top mood" item={mood} total={taggedPlays} color={moodTint}
+              pastValue={baseline?.moods[mood.key]} pastTotal={baseline?.moodTotal} />}
+            {genre && <GenresStat label="Top genre" item={genre} total={genreTotal} color={genreTint}
+              pastValue={baseline?.genres[genre.key]} pastTotal={baseline?.genreTotal} />}
+          </div>
+        )}
+      </Reveal>
+      <div className="genres-grid">
+        <Reveal className="card genres-card">
+          <div className="card-head">
+            <h3 className="card-title">Mood spectrum</h3>
+            <span className="card-meta" title="Share of plays with a mood label">{Math.round(moodCoverage * 100)}% tagged</span>
+          </div>
+          <MoodBars items={moods} total={taggedPlays} timeframe={timeframe}
+            activeKey={filters.mood} onPick={(key) => onFilter("mood", key)} />
+          {moods.length > 0 && (
+            <div className="genres-mood-key" title="Solid for curated mood labels. Hatched for classifier labels.">
+              <span><i aria-hidden="true" /> Curated</span>
+              <span><i className="genres-hatch" aria-hidden="true" /> Inferred</span>
+            </div>
+          )}
+        </Reveal>
+        <div className="genres-side">
+          <Reveal className="card genres-card">
+            <div className="card-head">
+              <h3 className="card-title">Genre balance</h3>
+              <span className="card-meta" title="Share of plays with a genre label, split across the track's genres">Play share</span>
+            </div>
+            <GenreDonut items={genresTop} total={genreTotal} count={genreCount} colors={colors} timeframe={timeframe}
+              activeKey={filters.genre} onPick={(key) => onFilter("genre", key)} />
+          </Reveal>
+          <Reveal className="card genres-card genres-tags">
+            <div className="card-head">
+              <h3 className="card-title">Tags &amp; styles</h3>
+              <span className="card-meta" title="Plays split across Last.fm tags and Discogs styles">Play weighted</span>
+            </div>
+            {tags.length ? <TagCloud items={tags} activeKey={filters.tag} as="button"
+              onPick={(key) => onFilter("tag", key)} /> : <div className="genres-empty">None</div>}
+          </Reveal>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MoodBars({ items, total, timeframe, activeKey, onPick }) {
+  const ref = useFlipRows(items.map((m) => m.key).join("|"));
+  if (!items.length) return <div className="genres-empty">None</div>;
+  const max = items[0].value;
+  return (
+    <div className="genres-moods" ref={ref} role="group" aria-label="Mood share of mood-tagged plays"
+         title="Bar lengths relative to the top mood">
+      {items.map((m, i) => {
+        const share = Math.round(m.value / total * 100);
+        const owned = (m.owned ?? m.value) / m.value * 100;
+        const inferred = Math.round(100 - owned);
         return (
-          <div
+          <button
+            type="button"
             key={m.key}
             data-flip-key={m.key}
-            className={"moodrow" + (activeKey === m.key ? " active" : "")}
-            style={{ "--mood": moodColor(m.key) }}
-            {...(onPick ? pressable(() => onPick(m.key), { pressed: activeKey === m.key }) : {})}
-            title={`${m.key} — ${Math.round(m.value).toLocaleString()} plays`
-              + (inferred > 0 ? ` · ${inferredPct}% inferred by classifier` : " · all hand-labelled")}
+            className="genres-mood-row"
+            style={{ "--genres-color": moodColor(m.key), "--genres-delay": Math.min(i, 8) * 18 + "ms" }}
+            onClick={() => onPick(m.key)}
+            aria-pressed={activeKey === m.key}
+            aria-label={`${m.key}, ${share}% of mood-tagged plays, ${inferred}% inferred`}
+            title={`${m.key} · ${Math.round(m.value).toLocaleString()} weighted plays · ${inferred}% inferred`}
           >
-            <span className="m-name">{m.key}</span>
-            <div className="m-track">
-              <div className="m-fill" style={{ width: pct(owned) + "%", background: m.color || moodColor(m.key) }}></div>
-              <div
-                className="m-fill m-fill-inferred"
-                style={{
-                  width: pct(inferred) + "%",
-                  background: m.color || moodColor(m.key),
-                  opacity: 0.38,
-                }}
-              ></div>
-            </div>
-            <span className="m-val num">{Math.round(m.value).toLocaleString()}</span>
-          </div>
+            <span className="genres-name">{m.key}</span>
+            <span className="genres-bar" aria-hidden="true">
+              <span className="genres-bar-grow" key={timeframe}>
+                <span className="genres-bar-fill" style={{ width: m.value / max * 100 + "%" }}>
+                  <span style={{ width: owned + "%" }} />
+                  <span className="genres-hatch" />
+                </span>
+              </span>
+            </span>
+            <span className="genres-share num">{share}%</span>
+          </button>
         );
       })}
     </div>
   );
 }
 
-/* ── Genre donut (SVG) + legend ── */
-function GenreDonut({ items, total, colors, activeKey, onPick, size = 132 }) {
+function GenreDonut({ items, total, count, colors, timeframe, activeKey, onPick }) {
   const legendRef = useFlipRows(items.map((it) => it.key).join("|"));
-  const r = size / 2;
-  const stroke = size * 0.17;
-  const radius = r - stroke / 2 - 1;
-  const circ = 2 * Math.PI * radius;
+  const sweepId = "genres-sweep-" + React.useId();
+  if (!items.length) return <div className="genres-empty">None</div>;
   let offset = 0;
   const segs = items.map((it) => {
-    const frac = total ? it.value / total : 0;
-    const seg = { ...it, frac, dash: frac * circ, offset };
-    offset += frac * circ;
+    const share = it.value / total * 100;
+    const gap = items.length > 1 ? Math.min(0.55, share / 3) : 0;
+    const color = colors[it.key] || "var(--accent)";
+    const seg = { ...it, share, dash: share - gap, offset, color };
+    offset += share;
     return seg;
   });
   return (
-    <div className="donut-wrap">
-      <div className="donut" style={{ width: size, height: size }}>
-        <svg width={size} height={size} style={{ transform: "rotate(-90deg)" }} role="img"
-             aria-label={"Genre share of plays: " + segs.map((s) => `${s.key} ${Math.round(s.frac * 100)}%`).join(", ")}>
-          <circle cx={r} cy={r} r={radius} fill="none" stroke="var(--track-bg)" strokeWidth={stroke} />
-          {segs.map((s) => (
-            <circle
-              key={s.key}
-              cx={r} cy={r} r={radius} fill="none"
-              stroke={colors[s.key] || "var(--accent)"}
-              strokeWidth={activeKey === s.key ? stroke + 3 : stroke}
-              strokeDasharray={`${Math.max(s.dash - 1.5, 0)} ${circ}`}
-              strokeDashoffset={-s.offset}
-              style={{ transition: "stroke-width .2s, stroke-dasharray .5s", cursor: "pointer", opacity: activeKey && activeKey !== s.key ? 0.4 : 1 }}
-              onClick={() => onPick && onPick(s.key)}
-            />
-          ))}
+    <div className="genres-balance">
+      <div className="genres-donut">
+        <svg viewBox="0 0 200 200" role="img"
+             aria-label={`Genre share of genre-tagged plays (${count} genres): ` + segs.map((s) => `${s.key} ${Math.round(s.share)}%`).join(", ")}>
+          <defs>
+            <mask id={sweepId} maskUnits="userSpaceOnUse" x="0" y="0" width="200" height="200">
+              <circle key={timeframe} className="genres-sweep" cx="100" cy="100" r="82" pathLength="100"
+                fill="none" stroke="white" strokeWidth="32" strokeDasharray="100 100" />
+            </mask>
+          </defs>
+          <circle cx="100" cy="100" r="82" fill="none" stroke="var(--track-bg)" strokeWidth="22" />
+          <circle cx="100" cy="100" r="64" fill="none" stroke="var(--line)" />
+          <g mask={`url(#${sweepId})`}>
+            {segs.map((s) => (
+              <circle key={s.key} className="genres-segment" cx="100" cy="100" r="82" pathLength="100" fill="none"
+                stroke={s.color} strokeWidth={activeKey === s.key ? 26 : 22}
+                strokeDasharray={`${s.dash} 100`} strokeDashoffset={-s.offset}
+                opacity={activeKey && activeKey !== s.key ? 0.4 : 1}
+                style={{ cursor: s.key === "Other" ? undefined : "pointer" }}
+                onClick={s.key === "Other" ? undefined : () => onPick(s.key)} />
+            ))}
+          </g>
         </svg>
-        <div className="donut-center">
-          <div className="dc-num num">{items.length}</div>
-          <div className="dc-lab">genres</div>
+        <div className="genres-donut-center" aria-hidden="true">
+          <strong className="num">{count}</strong>
+          <span>{count === 1 ? "genre" : "genres"}</span>
         </div>
       </div>
-      <div className="donut-legend" ref={legendRef}>
-        {segs.map((s) => (
-          <div key={s.key} data-flip-key={s.key} className={"glegend" + (activeKey === s.key ? " active" : "")}
-               {...(onPick ? pressable(() => onPick(s.key), { pressed: activeKey === s.key }) : {})}>
-            <span className="sw" style={{ background: colors[s.key] }}></span>
-            <span className="gname">{s.key}</span>
-            <span className="gval num">{Math.round(s.frac * 100)}%</span>
-          </div>
-        ))}
+      <div className="genres-legend" ref={legendRef} role="group" aria-label="Genre filters">
+        {segs.map((s) => {
+          const Row = s.key === "Other" ? "div" : "button";
+          const share = Math.round(s.share) + "%";
+          return (
+            <Row key={s.key} data-flip-key={s.key} className="genres-genre-row" title={`${s.key} · ${share}`}
+                 {...(Row === "button" && { type: "button", onClick: () => onPick(s.key), "aria-pressed": activeKey === s.key })}>
+              <span className="genres-swatch" style={{ background: s.color }} aria-hidden="true" />
+              <span className="genres-name">{s.key}</span>
+              <span className="genres-share num">{share}</span>
+            </Row>
+          );
+        })}
       </div>
     </div>
   );
 }
 
 /* ── Tag cloud (ranked chips) ── */
-function TagCloud({ items, activeKey, onPick }) {
+function TagCloud({ items, activeKey, onPick, as: Chip = "div" }) {
   const ref = useFlipRows(items.map((t) => t.key).join("|"));
   return (
     <div className="tagcloud" ref={ref}>
       {items.map((t) => (
-        <div key={t.key} data-flip-key={t.key} className={"tagchip" + (activeKey === t.key ? " active" : "")}
-             {...(onPick ? pressable(() => onPick(t.key), { pressed: activeKey === t.key }) : {})}>
+        <Chip key={t.key} data-flip-key={t.key} className={"tagchip" + (activeKey === t.key ? " active" : "")}
+              {...(Chip === "button"
+                ? { type: "button", onClick: () => onPick(t.key), "aria-pressed": activeKey === t.key }
+                : onPick && pressable(() => onPick(t.key), { pressed: activeKey === t.key }))}>
           {t.key}<span className="tc-n num">{Math.round(t.value).toLocaleString()}</span>
-        </div>
+        </Chip>
       ))}
     </div>
   );
@@ -636,4 +753,4 @@ function CoverageBars({ rows, total }) {
   );
 }
 
-Object.assign(window, { MOOD_COLORS, moodColor, pressable, HBars, TrackList, HourChart, DowChart, Seasons, MoodBars, GenreDonut, TagCloud, CoverageBars, DrillPanel });
+Object.assign(window, { MOOD_COLORS, moodColor, pressable, HBars, TrackList, HourChart, DowChart, Seasons, GenresPage, MoodBars, GenreDonut, TagCloud, CoverageBars, DrillPanel });

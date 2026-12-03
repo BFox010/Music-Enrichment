@@ -6,8 +6,6 @@ const { useState, useMemo, useEffect, useRef, useCallback } = React;
    data-worker.js can importScripts the same code. It loads as a global <script>
    before this bundle, so unqualified names below resolve to it. */
 
-function topEntries(map, n) { return Object.entries(map).sort((a, b) => b[1] - a[1]).slice(0, n).map(([key, value]) => ({ key, value })); }
-
 const ACCENT_OPTIONS = ["#f472b6", "#a78bfa", "#5b9dff", "#4ade80"];
 
 /* Curated mood sources (MOOD_CURATED_MIN_RANK and up in pipeline/config.py):
@@ -579,32 +577,24 @@ function App() {
 
   /* ── aggregations (from filtered set) ── */
   const agg = useMemo(() => {
-    const artistPlays = {}, moodCount = {}, moodOwned = {}, genreCount = {}, tagCount = {};
+    const artistPlays = {}, moodCount = Object.create(null), moodOwned = Object.create(null);
+    const genreCount = Object.create(null), tagCount = {};
     let withMood = 0, cov = { tags: 0, mbid: 0, styles: 0, af: 0, apple: 0, mood: 0, spotify: 0, tagTiers: {} };
     let totalPlays = 0;
-    /* Tag charts are play-weighted with conserved mass: one play contributes
-       exactly 1.0, split across that track's tags. Counting one vote per track
-       described the library rather than the listening, and let a 4-tag track
-       outvote a 2-tag one purely because of which pipeline labeled it. */
-    const addMass = (bucket, keys, plays) => {
-      if (!keys || !keys.length || plays <= 0) return;
-      const share = plays / keys.length;
-      for (const k of keys) bucket[k] = (bucket[k] || 0) + share;
-    };
     let taggedPlays = 0;
     for (const t of filtered) {
       const p = playOf(t);
       artistPlays[t.artist] = (artistPlays[t.artist] || 0) + p;
       totalPlays += p;
-      addMass(moodCount, t.moods, p);
+      addPlayMass(moodCount, t.moods, p);
       // Track the hand-labelled portion separately so the bars can show how
       // much of each mood is a judgement versus an inference.
-      if (OWNER_MOOD_SOURCES.has(t.mood_source)) addMass(moodOwned, t.moods, p);
+      if (OWNER_MOOD_SOURCES.has(t.mood_source)) addPlayMass(moodOwned, t.moods, p);
       if (t.moods && t.moods.length && p > 0) taggedPlays += p;
       if (t.moods && t.moods.length) withMood++;
-      addMass(genreCount, t.genres, p);
-      // Only Coverage shows tags, and it describes the library: all-time plays, not the window's.
-      addMass(tagCount, [...(t.tags || []), ...(t.styles || [])], t.play || 0);
+      addPlayMass(genreCount, t.genres, p);
+      // Coverage describes the library across all time.
+      addPlayMass(tagCount, [...(t.tags || []), ...(t.styles || [])], t.play || 0);
       if (t.tags.length) { cov.tags++; const tier = t.tagTier || "track"; cov.tagTiers[tier] = (cov.tagTiers[tier] || 0) + 1; }
       if (t.mbid) cov.mbid++;
       if (t.styles.length) cov.styles++;
@@ -641,7 +631,7 @@ function App() {
       { label: "Spotify ID", value: cov.spotify }
     ];
     return {
-      topArtists, topTracks, moods, genresTop, genreTotal, tags, coverageRows,
+      topArtists, topTracks, moods, genresTop, genreTotal, genreCount: genresAll.length, tags, coverageRows,
       uniqueArtists: Object.keys(artistPlays).filter((k) => artistPlays[k] > 0).length,
       totalPlays, withMood, completeness, taggedPlays,
       // Share of plays in this window that carry any mood. Worth showing
@@ -649,8 +639,7 @@ function App() {
       // blank when the audio features cannot predict it, so the denominator
       // behind the mood chart moves as you change timeframe.
       moodCoverage: totalPlays > 0 ? taggedPlays / totalPlays : 0,
-      maxArtist: topArtists[0]?.value || 1, maxTrack: topTracks[0]?.wp || 1,
-      maxMood: moods[0]?.value || 1
+      maxArtist: topArtists[0]?.value || 1, maxTrack: topTracks[0]?.wp || 1
     };
   }, [filtered, playOf]);
 
@@ -936,20 +925,10 @@ function App() {
         </div>
 
         {/* ── PAGE: Genre & Moods ─────────────────────────────────── */}
-        <div style={{ display: on("genres") ? "" : "none" }}>
-          <section className="block">
-            <div className="grid g-2">
-              <div className="card">
-                <div className="card-head"><h3 className="card-title">Mood spectrum</h3><span className="card-meta">share of plays · {Math.round(agg.moodCoverage * 100)}% of plays tagged · click to filter</span></div>
-                <MoodBars items={agg.moods} max={agg.maxMood} activeKey={filters.mood} onPick={(k) => setFilter("mood", k)} />
-              </div>
-              <div className="card">
-                <div className="card-head"><h3 className="card-title">Genre balance</h3><span className="card-meta">share of plays · click to filter</span></div>
-                <GenreDonut items={agg.genresTop} total={agg.genreTotal} colors={genreColors} activeKey={filters.genre} onPick={(k) => k !== "Other" && setFilter("genre", k)} />
-              </div>
-            </div>
-          </section>
-        </div>
+        {on("genres") && (
+          <GenresPage agg={agg} tracks={filtered} playOf={playOf} playAll={playInWindow}
+            timeframe={timeframe} label={_tfLabel(timeframe)} colors={genreColors} filters={filters} onFilter={setFilter} />
+        )}
 
         {/* ── PAGE: Coverage ──────────────────────────────────────── */}
         <div style={{ display: page === "coverage" ? "" : "none" }}>

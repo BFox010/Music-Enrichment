@@ -379,42 +379,101 @@ section.block { margin-bottom: 16px; }
 .season .s-pct { font-family: var(--font-mono); font-size: 10.5px; color: var(--muted-s); }
 
 /* ============================================================
-   Mood distribution
+   Genre & Moods
    ============================================================ */
-.moods { display: flex; flex-direction: column; gap: 9px; }
-.moodrow { display: grid; grid-template-columns: 96px 1fr auto; align-items: center; gap: 12px; cursor: pointer; padding: 3px 4px; border-radius: var(--radius-sm); transition: background .14s; }
-.moodrow:hover { background: var(--panel-2); }
-.moodrow.active { background: color-mix(in oklab, var(--mood, var(--accent)) 16%, var(--panel)); }
-.moodrow .m-name { font-size: 12.5px; color: var(--text); font-weight: 500; white-space: nowrap; }
-/* Flex so the hand-labelled and classifier-inferred segments sit end to end
-   inside one bar rather than stacking. */
-.moodrow .m-track { height: 10px; background: var(--track-bg); border-radius: var(--bar-radius); overflow: hidden; display: flex; }
-.moodrow .m-fill { height: 100%; background-image: var(--bar-texture); transition: width .5s; }
-.moodrow .m-track > .m-fill:first-child { border-radius: var(--bar-radius) 0 0 var(--bar-radius); }
-.moodrow .m-track > .m-fill:last-child { border-radius: 0 var(--bar-radius) var(--bar-radius) 0; }
-.moodrow .m-track > .m-fill:only-child { border-radius: var(--bar-radius); }
-/* Hatched so the inferred share is distinguishable without relying on opacity
-   alone, which is easy to miss at 10px tall. */
-.moodrow .m-fill-inferred {
-  background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.55) 0 2px, transparent 2px 5px);
+.genres-page, .genres-grid, .genres-side { display: grid; gap: 16px; min-width: 0; }
+.genres-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+.genres-page { --genres-ease: cubic-bezier(.2,.7,.2,1); }
+.genres-hero.card {
+  padding: clamp(18px, 3.2vw, 30px);
+  background:
+    radial-gradient(100% 125% at 0% 0%, color-mix(in oklab, var(--genres-mood) 23%, transparent), transparent 64%),
+    radial-gradient(85% 115% at 100% 100%, color-mix(in oklab, var(--genres-genre) 18%, transparent), transparent 68%),
+    var(--panel);
 }
-.moodrow .m-val { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-2); font-variant-numeric: tabular-nums; min-width: 34px; text-align: right; font-weight: 600; }
-
-/* ============================================================
-   Genre donut + tag chips
-   ============================================================ */
-.donut-wrap { display: flex; align-items: center; gap: 20px; }
-.donut { position: relative; flex-shrink: 0; }
-.donut .donut-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-.donut .donut-center .dc-num { font-family: var(--kpi-family); font-size: 26px; font-weight: var(--display-weight); color: var(--text); font-variant-numeric: tabular-nums; line-height: 1; }
-.donut .donut-center .dc-lab { font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted-s); margin-top: 3px; }
-.donut-legend { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
-.glegend { display: grid; grid-template-columns: 12px 1fr auto; align-items: center; gap: 9px; cursor: pointer; padding: 3px 4px; border-radius: var(--radius-sm); transition: background .14s; }
-.glegend:hover { background: var(--panel-2); }
-.glegend.active { background: color-mix(in oklab, var(--accent) 14%, var(--panel)); }
-.glegend .sw { width: 11px; height: 11px; border-radius: 3px; }
-.glegend .gname { font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.glegend .gval { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted-s); font-variant-numeric: tabular-nums; }
+.genres-period, .genres-donut-center span {
+  font: 600 11px var(--font-mono); letter-spacing: .13em; text-transform: uppercase; color: var(--muted-s);
+}
+.genres-headline {
+  margin: 6px 0 0; font-family: var(--font-display); font-size: clamp(28px, 4vw, 44px);
+  line-height: 1.08; letter-spacing: -.02em; color: var(--text); overflow-wrap: anywhere;
+}
+.genres-headline span { color: var(--muted-s); font-weight: 400; }
+.genres-stats { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.genres-stat {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 7px 11px;
+  border: 1px solid color-mix(in oklab, var(--genres-color) 38%, var(--line));
+  background: color-mix(in oklab, var(--genres-color) 9%, var(--panel));
+  border-radius: var(--radius-sm); min-width: 0; max-width: 100%;
+}
+.genres-stat-label { color: var(--text-2); font-size: 12px; overflow-wrap: anywhere; }
+.genres-stat-value { color: var(--text); font: 700 14px var(--font-mono); }
+.genres-stat-delta { color: var(--muted-s); font: 500 11px var(--font-mono); }
+.genres-card .card-head { flex-wrap: wrap; gap: 6px 12px; }
+.genres-card .card-title { white-space: normal; }
+.genres-empty { padding: 24px 0; text-align: center; color: var(--muted-s); font-size: 13px; }
+.genres-moods { display: grid; gap: 2px; }
+.genres-mood-row, .genres-genre-row {
+  display: grid; align-items: center; gap: 9px; min-width: 0; min-height: 36px; padding: 4px 8px;
+  border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent;
+  color: var(--text-2); font: inherit; text-align: left; transition: background .16s, border-color .16s;
+}
+.genres-mood-row { grid-template-columns: minmax(0, 5.75em) minmax(0, 1fr) 4ch; }
+.genres-page button { cursor: pointer; }
+.genres-mood-row:hover, button.genres-genre-row:hover { background: var(--panel-2); }
+.genres-mood-row[aria-pressed="true"], .genres-genre-row[aria-pressed="true"] {
+  background: color-mix(in oklab, var(--genres-color, var(--accent)) 14%, var(--panel));
+  border-color: color-mix(in oklab, var(--genres-color, var(--accent)) 36%, var(--line));
+}
+.genres-page button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.genres-page .reveal:focus-within { opacity: 1; transform: none; }
+.genres-name { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.genres-share { font: 600 12px var(--font-mono); color: var(--text); text-align: right; }
+.genres-bar {
+  display: block; height: 14px; overflow: hidden; border-radius: var(--bar-radius); background: var(--track-bg);
+}
+.genres-bar-grow {
+  display: block; height: 100%; transform-origin: left;
+  animation: genres-grow .65s var(--genres-ease) var(--genres-delay) both;
+}
+.genres-bar-fill {
+  display: flex; height: 100%; overflow: hidden;
+  border-radius: var(--bar-radius); background-color: var(--genres-color); transition: width .5s var(--genres-ease);
+}
+.genres-bar-fill > span:first-child { transition: width .5s var(--genres-ease); }
+.genres-bar-fill .genres-hatch { flex: 1; }
+.genres-hatch { background-image: repeating-linear-gradient(135deg, transparent 0 2px, color-mix(in oklab, var(--panel) 62%, transparent) 2px 5px); }
+.genres-mood-key {
+  margin-top: 12px; padding: 12px 8px 0; border-top: var(--section-rule);
+  display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 11px; color: var(--muted-s);
+}
+.genres-mood-key span { display: inline-flex; align-items: center; gap: 6px; }
+.genres-mood-key i { width: 15px; height: 8px; border-radius: 2px; background-color: var(--genres-mood); }
+.genres-balance { display: grid; justify-items: center; gap: 12px; }
+.genres-donut { width: min(100%, 216px); position: relative; }
+.genres-donut svg { width: 100%; display: block; transform: rotate(-90deg); }
+.genres-donut-center { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 4px; pointer-events: none; }
+.genres-donut-center strong { color: var(--text); font: var(--display-weight) 40px/1 var(--kpi-family); }
+.genres-sweep { animation: genres-sweep .8s var(--genres-ease) both; }
+.genres-segment { transition: stroke-dasharray .34s var(--genres-ease), stroke-dashoffset .34s var(--genres-ease), opacity .2s, stroke-width .2s; }
+.genres-legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 8px; width: 100%; }
+.genres-genre-row { grid-template-columns: 10px minmax(0, 1fr) auto; }
+.genres-swatch { width: 9px; height: 9px; border-radius: 3px; }
+.genres-tags .tagchip { min-height: 36px; max-width: 100%; font-family: inherit; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.genres-tags .tc-n { white-space: nowrap; }
+@keyframes genres-grow { from { transform: scaleX(0); } }
+@keyframes genres-sweep { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+@media (max-width: 800px) {
+  .genres-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 420px) {
+  .genres-legend { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .genres-page, .genres-page * { animation: none !important; transition: none !important; }
+  .genres-page .reveal { opacity: 1; transform: none; }
+  .genres-page [data-flip-key] { translate: none !important; opacity: 1 !important; }
+}
 
 .tagcloud { display: flex; flex-wrap: wrap; gap: 7px; }
 .tagchip {
@@ -634,7 +693,6 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
   .search input { width: 150px; }
   .search input:focus { width: 170px; }
   .filterbar { position: sticky; top: 0; z-index: 50; box-shadow: 0 8px 24px -12px rgba(0,0,0,.8); }
-  .donut-wrap { flex-direction: column; align-items: flex-start; }
   .seg button { padding: 7px 11px; font-size: 12px; }
   .legend-item { grid-template-columns: 64px 1fr; }
 }

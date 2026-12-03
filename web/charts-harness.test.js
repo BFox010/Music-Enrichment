@@ -126,9 +126,9 @@ function makeRealm() {
   };
   vm.createContext(ctx);
   vm.runInContext(PROCESSING, ctx, { filename: "data-processing.js" });
-  vm.runInContext(`(function(){\n${CHARTS}\n;window.AudioFeatureExtremes=AudioFeatureExtremes;})();`, ctx);
+  vm.runInContext(`(function(){\n${CHARTS}\n;Object.assign(window, { AudioFeatureExtremes, topEntries, addPlayMass });})();`, ctx);
   vm.runInContext(
-    `(function(){\n${COMPILED}\n;${[...COMPONENTS, "TimelineChart", "SeasonalPage", "AlbumArt", "artSrc", "useEChart", "themeVars", "ChartLoading", "escapeHtml", "formatCompactCount"].map((n) => `window.${n}=${n};`).join("")}})();`,
+    `(function(){\n${COMPILED}\n;${[...COMPONENTS, "TimelineChart", "SeasonalPage", "AlbumArt", "artSrc", "useEChart", "themeVars", "ChartLoading", "Reveal", "escapeHtml", "formatCompactCount"].map((n) => `window.${n}=${n};`).join("")}})();`,
     ctx, { filename: "echarts-charts.jsx" },
   );
   vm.runInContext(`(function(){\n${DETAIL}\n;window.SearchBox=SearchBox;window.DetailSheet=DetailSheet;})();`, ctx);
@@ -156,6 +156,143 @@ async function mount(realm, name, props) {
   await TestRenderer.act(flush);
   return renderer;
 }
+
+test("Genre & Moods compares weighted shares on the same tracks and updates the ranked controls", async () => {
+  const realm = makeRealm();
+  const tracks = [
+    { play: 40, tm: 30, tw: 5, moods: ["Chill", "Dreamy"], genres: ["Hip hop", "Jazz"], tags: ["laid-back"], styles: ["Breaks"] },
+    { play: 60, tm: 0, tw: 10, moods: ["Chill"], genres: ["Jazz"], tags: ["standards"] },
+    { play: 100, tm: 10, tw: 0, moods: null, genres: [] },
+    { play: 20, tm: 10, tw: 0, moods: ["Energetic"], genres: ["Rock"] },
+  ];
+  const ranked = (entries) => entries.map(([key, value, owned]) => ({ key, value, owned }));
+  const actions = [];
+  const common = {
+    tracks, playAll: (t) => t.play, colors: {},
+    filters: { mood: "Chill", genre: "Jazz", tag: "Breaks" },
+    onFilter: (...args) => actions.push(args),
+  };
+  const monthly = {
+    ...common, timeframe: "month_this", label: "This month", playOf: (t) => t.tm,
+    agg: {
+      moods: ranked([["Chill", 15, 5], ["Dreamy", 15], ["Energetic", 10]]),
+      genresTop: ranked([["Hip hop", 15], ["Jazz", 15], ["Rock", 10]]),
+      taggedPlays: 40, moodCoverage: 0.8, genreTotal: 40, genreCount: 3,
+    },
+  };
+  const renderer = await mount(realm, "GenresPage", monthly);
+  try {
+    const text = (cls) => renderer.root.findAllByProps({ className: cls }).map((node) => node.children.join(""));
+    const button = (key) => renderer.root.find((node) => node.type === "button" && node.props["data-flip-key"] === key);
+    const chart = () => renderer.root.findByProps({ role: "img" });
+    const update = (props) => TestRenderer.act(() => renderer.update(React.createElement(realm.ctx.GenresPage, props)));
+    assert.deepEqual(text("genres-stat-value num"), ["38%", "38%"]);
+    assert.deepEqual(text("genres-stat-delta num"), ["-29 pts vs all time", "+21 pts vs all time"]);
+    assert.equal(button("Chill").props["aria-label"], "Chill, 38% of mood-tagged plays, 67% inferred");
+    assert.equal(button("Chill").props["aria-pressed"], true);
+    assert.equal(button("Jazz").props["aria-pressed"], true);
+    assert.equal(button("Breaks").props["aria-pressed"], true);
+    assert.deepEqual(text("tc-n num"), ["15", "15"]);
+    for (const key of ["Chill", "Jazz", "Breaks"]) button(key).props.onClick();
+    chart().findAllByProps({ className: "genres-segment" })[0].props.onClick();
+    assert.deepEqual(actions, [["mood", "Chill"], ["genre", "Jazz"], ["tag", "Breaks"], ["genre", "Hip hop"]]);
+
+    const sweep = chart().findByProps({ className: "genres-sweep" });
+    const fill = button("Chill").findByProps({ className: "genres-bar-grow" });
+    const jazz = button("Jazz");
+    await update({
+      ...common, timeframe: "week_this", label: "This week", playOf: (t) => t.tw,
+      agg: {
+        moods: ranked([["Chill", 12.5], ["Dreamy", 2.5]]),
+        genresTop: ranked([["Jazz", 12.5], ["Hip hop", 2.5]]),
+        taggedPlays: 15, moodCoverage: 1, genreTotal: 15, genreCount: 2,
+      },
+    });
+    assert.deepEqual(text("genres-stat-value num"), ["83%", "83%"]);
+    assert.deepEqual(text("genres-stat-delta num"), ["+17 pts vs all time", "+17 pts vs all time"]);
+    assert.match(chart().props["aria-label"], /Jazz 83%, Hip hop 17%/);
+    assert.equal(button("Jazz"), jazz);
+    assert.notEqual(chart().findByProps({ className: "genres-sweep" }), sweep);
+    assert.notEqual(button("Chill").findByProps({ className: "genres-bar-grow" }), fill);
+    assert.deepEqual(text("tc-n num"), ["10", "3", "3"]);
+
+    await update({
+      ...monthly, timeframe: "all", label: "All time", playOf: common.playAll,
+      agg: {
+        moods: ranked([["Chill", 80], ["Dreamy", 20], ["Energetic", 20]]),
+        genresTop: ranked([["Jazz", 80], ["Hip hop", 20], ["Rock", 20]]),
+        taggedPlays: 120, moodCoverage: 120 / 220, genreTotal: 120, genreCount: 3,
+      },
+    });
+    assert.deepEqual(text("genres-stat-value num"), ["67%", "67%"]);
+    assert.deepEqual(text("genres-stat-delta num"), []);
+  } finally {
+    await TestRenderer.act(async () => renderer.unmount());
+  }
+});
+
+test("Genre & Moods labels empty charts and leaves the Other segment unfilterable", async () => {
+  const realm = makeRealm();
+  const empty = { moods: [], genresTop: [], taggedPlays: 0, moodCoverage: 0, genreTotal: 0, genreCount: 0 };
+  const props = { agg: empty, tracks: [], timeframe: "all", label: "All time", colors: {}, filters: {} };
+  const renderer = await mount(realm, "GenresPage", props);
+  try {
+    assert.deepEqual(renderer.root.findAllByProps({ className: "genres-empty" }).map((n) => n.children[0]), ["None", "None", "None"]);
+    await TestRenderer.act(async () => renderer.update(React.createElement(realm.ctx.GenresPage, {
+      ...props,
+      agg: {
+        ...empty, genresTop: [{ key: "Jazz", value: 4 }, { key: "Other", value: 6 }], genreTotal: 10, genreCount: 12,
+      },
+    })));
+    assert.equal(renderer.root.findByProps({ className: "genres-headline" }).findByType("strong").children[0], "Jazz");
+    assert.equal(renderer.root.findByProps({ "data-flip-key": "Other" }).type, "div");
+    const [, other] = renderer.root.findAllByProps({ className: "genres-segment" });
+    assert.equal(other.props.onClick, undefined);
+    assert.match(renderer.root.findByProps({ role: "img" }).props["aria-label"], /12 genres.*Other 60%/);
+  } finally {
+    await TestRenderer.act(async () => renderer.unmount());
+  }
+});
+
+test("the dashboard swaps Genre & Moods for QuietWindow when the live timeframe is too short", async () => {
+  const realm = makeRealm();
+  const { ctx } = realm;
+  const noop = () => {};
+  Object.assign(ctx, {
+    location: { hash: "#genres" },
+    MUSIC_DATA: { meta: { isSample: true }, tracks: [], scrobbles: {} },
+    matchMedia: () => ({ matches: false }),
+    setInterval, clearInterval,
+    FilterBar: noop, TrackTable: noop, TweaksPanel: noop,
+    TweakSection: noop, TweakColor: noop, TweakRadio: noop, TweakToggle: noop,
+    fetch: async (url) => ({
+      ok: url === "tracks.min.jsonl",
+      text: async () => JSON.stringify({
+        artist: "A", track: "T", play_count: 50, tm: 30, tw: 3, moods: ["Chill"], genres: ["Jazz"],
+      }),
+    }),
+  });
+  // Capture App without starting a DOM renderer.
+  ctx.document.getElementById = noop;
+  ctx.document.documentElement = { setAttribute: noop, style: { setProperty: noop } };
+  ctx.ReactDOM.createRoot = () => ({ render: (element) => { ctx.App = element.type; } });
+  vm.runInContext(`(function(){\n${compile("dashboard.jsx")}\n})();`, ctx);
+  const renderer = await mount(realm, "App");
+  try {
+    const pick = (label) => TestRenderer.act(() => {
+      renderer.root.find((n) => n.type === "button" && n.children[0] === label).props.onClick();
+    });
+    assert.ok(renderer.root.findByType(ctx.GenresPage));
+    await pick("This week");
+    assert.equal(renderer.root.findAllByType(ctx.GenresPage).length, 0);
+    assert.match(renderer.root.findByProps({ className: "quiet-title" }).children.join(""), /Only 3 plays this week/);
+    await pick("This month");
+    assert.ok(renderer.root.findByType(ctx.GenresPage));
+    assert.equal(renderer.root.findAllByProps({ className: "quiet-title" }).length, 0);
+  } finally {
+    await TestRenderer.act(async () => renderer.unmount());
+  }
+});
 
 for (const name of COMPONENTS) {
   test(`${name} draws once ECharts finishes loading after its data arrived`, async () => {
