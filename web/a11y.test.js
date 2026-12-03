@@ -1,8 +1,6 @@
 "use strict";
 
-// #119: cross-filter targets are divs, spans and table cells, so keyboard
-// access comes from pressable() in charts.jsx. These render the real
-// components (compiled like charts-harness.test.js) and drive them by key.
+// Exercise the shared keyboard helper and the Tracks table's native controls.
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -15,11 +13,12 @@ const { transformSync } = require("esbuild");
 
 function compile(name) {
   const src = fs.readFileSync(path.join(__dirname, name), "utf8");
+  const exports = [...src.matchAll(/^function\s+(\w+)\s*\(/gm)].map(([, name]) => `window.${name}=${name};`).join("");
   const code = transformSync(src, {
     loader: "jsx", jsx: "transform",
     jsxFactory: "React.createElement", jsxFragment: "React.Fragment",
   }).code;
-  return `(function(){\n${code}\n})();`;
+  return `(function(){\n${code}\n;${exports}})();`;
 }
 
 function realm() {
@@ -27,6 +26,7 @@ function realm() {
   ctx.window = ctx;
   vm.createContext(ctx);
   vm.runInContext(compile("charts.jsx"), ctx, { filename: "charts.jsx" });
+  vm.runInContext(compile("echarts-charts.jsx"), ctx, { filename: "echarts-charts.jsx" });
   vm.runInContext(compile("explorer.jsx"), ctx, { filename: "explorer.jsx" });
   return ctx;
 }
@@ -62,7 +62,8 @@ test("table headers carry valid aria-sort, only on the active column", () => {
     const r = renderTable(ctx, sort, () => {}, () => {});
     const out = {};
     for (const th of r.root.findAllByType("th")) {
-      if (th.props.tabIndex === 0) out[th.children[0]] = th.props["aria-sort"];
+      const [button] = th.findAllByType("button");
+      if (button) out[button.children[0]] = th.props["aria-sort"];
     }
     return out;
   };
@@ -75,27 +76,26 @@ test("table headers carry valid aria-sort, only on the active column", () => {
   assert.deepEqual(Object.values(sortOf("shuffle")), [undefined, undefined, undefined, undefined]);
 });
 
-test("Enter on a header sorts, and on the artist cell filters, exactly once", () => {
+test("sortable columns and artist filters use native buttons", () => {
   const ctx = realm();
   const sorted = [], picked = [];
   const r = renderTable(ctx, "plays", (k) => sorted.push(k), (a) => picked.push(a));
-  const artistTh = r.root.findAllByType("th").find((th) => th.children[0] === "Artist");
-  artistTh.props.onKeyDown(key("Enter"));
+  const artistHeader = r.root.findAllByType("button").find((button) => button.children[0] === "Artist");
+  artistHeader.props.onClick();
   assert.deepEqual(sorted, ["artist"]);
-  const span = r.root.findByProps({ className: "td-artist col-artist" }).findByProps({ "aria-label": "Filter by A" });
-  assert.equal(span.props.onClick, undefined, "the cell's click handles the mouse; a span onClick would double-fire");
-  span.props.onKeyDown(key("Enter"));
+  const cell = r.root.findByProps({ className: "td-artist col-artist" });
+  assert.equal(cell.props.onClick, undefined);
+  const button = cell.findByType("button");
+  assert.equal(button.props["aria-label"], "Filter by A");
+  button.props.onClick();
   assert.deepEqual(picked, ["A"]);
 });
 
-test("the stacked artist activates the same filter by touch and keyboard", () => {
+test("the stacked artist uses the same native filter action", () => {
   const picked = [];
   const r = renderTable(realm(), "plays", () => {}, (a) => picked.push(a));
-  const span = r.root.findByProps({ className: "td-sub" });
-  let stopped = 0;
-  const stop = { stopPropagation: () => stopped++ };
-  span.props.onClick(stop);
-  span.props.onKeyDown({ ...key("Enter"), ...stop });
-  assert.deepEqual(picked, ["A", "A"]);
-  assert.equal(stopped, 2);
+  const button = r.root.findByProps({ className: "explorer-artist-button td-sub" });
+  assert.equal(button.type, "button");
+  button.props.onClick();
+  assert.deepEqual(picked, ["A"]);
 });

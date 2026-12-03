@@ -1555,3 +1555,131 @@ button.sstat.map-busy { appearance: none; background: none; border: 0; padding: 
 @media (max-width: 768px) {
   .search-pop { min-width: 0; }
 }
+
+/* ---------- Tracks ---------- */
+.explorer-page { min-width: 0; }
+.explorer-card { max-width: 100%; }
+.explorer-head {
+  align-items: center; margin-bottom: 12px; padding-bottom: 0; border: 0;
+}
+.explorer-head .card-title { font-size: clamp(20px, 2.25vw, 27px); }
+.explorer-actions { gap: 6px; }
+.explorer-page button, .explorer-page select, .explorer-legend-dialog button { min-height: 36px; }
+.explorer-actions .icon-btn { min-width: 36px; }
+.explorer-page :is(button, select):focus-visible, .explorer-legend-dialog button:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+}
+.explorer-summary {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px;
+  margin: 0 0 12px; overflow: hidden;
+  border: var(--card-border); border-radius: var(--radius-sm); background: var(--line-soft);
+}
+.explorer-summary > div {
+  display: flex; flex-direction: column; gap: 2px; padding: 9px 13px;
+  background: var(--panel-2);
+}
+.explorer-summary > div:first-child {
+  background: color-mix(in oklab, var(--accent) 12%, var(--panel-2));
+}
+.explorer-summary dt { font-size: 11px; color: var(--text-2); }
+.explorer-summary dd {
+  order: -1; margin: 0; font: 700 clamp(18px, 2.25vw, 25px)/1.1 var(--font-display);
+  font-variant-numeric: tabular-nums; color: var(--text);
+}
+.explorer-filters { position: static; box-shadow: none; border-radius: var(--radius-sm); gap: 8px; margin-bottom: 12px; padding: 9px 12px; }
+.explorer-filters .fb-chips { min-width: 0; }
+.explorer-filter-chip { max-width: 100%; font-family: var(--font-body); }
+.explorer-filter-chip :is(.fc-kind, .x) { flex-shrink: 0; }
+.explorer-filter-value { min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.explorer-filter-chip:hover { background: color-mix(in oklab, var(--accent) 26%, var(--panel)); }
+.explorer-filters .fb-controls { padding-top: 8px; column-gap: 18px; }
+.explorer-filters .fb-control + .fb-control { margin-left: 0; }
+.explorer-filters .seg { max-width: 100%; }
+.explorer-filters .seg button { padding-inline: 8px; min-width: 36px; }
+.explorer-none { color: var(--muted-s); font-size: 11px; font-weight: 400; }
+
+/* Keep overflow in the card so iOS can pan the table. */
+.explorer-scroll {
+  max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+  border: var(--card-border); border-radius: var(--radius-sm);
+}
+.explorer-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+table.explorer-table {
+  position: relative; table-layout: fixed; min-width: 830px;
+  border-collapse: separate; border-spacing: 0;
+}
+table.explorer-table thead th, table.explorer-table tbody td { padding: 7px 10px; }
+table.explorer-table td.r { text-align: right; }
+table.explorer-table thead th { cursor: default; }
+table.explorer-table th:has(.explorer-sort) { padding-block: 0; }
+table.explorer-table tbody tr:last-child td { border-bottom: 0; }
+table.explorer-table tbody tr:focus-within { background: var(--panel-2); }
+.explorer-rank { width: 44px; }
+.explorer-artist-column { width: 126px; }
+.explorer-plays-column, .explorer-year-column { width: 67px; }
+.explorer-moods-column { width: 146px; }
+.explorer-genres-column { width: 108px; }
+.explorer-data-column { width: 88px; }
+.explorer-sort, .explorer-artist-button, .explorer-title-button {
+  background: none; border: 0; border-radius: var(--radius-sm); color: inherit; font: inherit;
+  letter-spacing: inherit; text-transform: inherit; cursor: pointer; padding: 0; text-align: inherit;
+}
+.explorer-sort, .explorer-title-button, .explorer-artist-button { min-width: 36px; }
+.explorer-sort .sortcaret { margin-left: 4px; }
+.explorer-sort:hover, .explorer-table th[aria-sort] .explorer-sort { color: var(--text); }
+.explorer-track { display: flex; align-items: center; gap: 8px; }
+.explorer-track > .album-art { border-radius: 6px; font-size: 15px; }
+.explorer-track-name { min-width: 0; flex: 1; }
+.explorer-track-title, .explorer-title-button, .explorer-artist-button {
+  display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.explorer-title-button:hover, .explorer-artist-button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.explorer-artist-button[aria-pressed="true"] { color: var(--accent); }
+.explorer-track .td-sub { display: none; }
+.explorer-table .td-plays { font-size: 14px; }
+.explorer-genres { font-size: 11.5px; overflow-wrap: anywhere; }
+.explorer-mood-source { display: inline-block; margin-top: 3px; }
+.explorer-dots { white-space: nowrap; }
+.explorer-page .tablefoot { gap: 8px; flex-wrap: wrap; }
+.explorer-page .linkbtn { padding-inline: 8px; }
+
+.explorer-legend-dialog { width: min(470px, 100%); }
+.explorer-legend-dialog .modal-x { min-width: 36px; justify-content: center; align-items: center; }
+.explorer-legend .legend-gtitle { margin: 0; }
+.explorer-legend-list, .explorer-legend-states {
+  margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
+}
+.explorer-legend-list li, .explorer-legend-states li {
+  display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-2);
+}
+.explorer-legend-list li { background: var(--panel-2); border: var(--card-border); border-radius: var(--radius-sm); padding: 7px 8px; }
+.explorer-legend .covdot { flex: 0 0 9px; }
+.explorer-legend-states { display: flex; flex-wrap: wrap; gap: 12px; }
+.explorer-source-key { display: flex; flex-wrap: wrap; gap: 6px; }
+
+@media (max-width: 600px) {
+  .explorer-summary > div { padding: 7px 6px; }
+  .explorer-summary dt { font-size: 10px; }
+  .explorer-legend-scrim { padding: 14px; }
+}
+@media (max-width: 480px) {
+  .explorer-page .explorer-card { padding-inline: 10px; }
+  .explorer-head { gap: 6px; }
+  .explorer-filters { padding-inline: 8px; }
+  .explorer-filters .fb-row, .explorer-filters .fb-control { gap: 5px; }
+  .explorer-filters .fb-controls { row-gap: 8px; }
+  .explorer-filters .fb-sort select { max-width: 135px; }
+  .explorer-filters .fb-yr { padding-inline: 7px 17px; background-position: right 5px center; }
+  .explorer-filters .fb-quick { padding-inline: 7px; }
+  .explorer-filters .fb-chips:has(.explorer-filter-chip) { flex: 1 1 70%; }
+  .explorer-filters .seg { width: auto; }
+  table.explorer-table { min-width: 645px; }
+  table.explorer-table :is(thead th, tbody td) { padding-inline: 7px; }
+  .explorer-rank { width: 34px; }
+  .explorer-plays-column, .explorer-year-column { width: 58px; }
+  .explorer-track .td-sub { display: block; margin-top: 0; }
+  .explorer-track-title { margin-block: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .explorer-page *, .explorer-legend-scrim { animation: none !important; transition: none !important; }
+}

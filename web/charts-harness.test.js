@@ -26,6 +26,8 @@ function compile(file) {
 const COMPILED = compile("echarts-charts.jsx");
 const DETAIL = compile("detail.jsx");
 const CHARTS = compile("charts.jsx");
+const EXPLORER = compile("explorer.jsx");
+const MOTION = fs.readFileSync(path.join(__dirname, "motion.js"), "utf8");
 const PROCESSING = fs.readFileSync(path.join(__dirname, "data-processing.js"), "utf8");
 const COMPONENTS = ["ListeningMap", "AudioFeaturesChart", "SaturationChart", "TagConstellation"];
 
@@ -126,16 +128,146 @@ function makeRealm() {
   };
   vm.createContext(ctx);
   vm.runInContext(PROCESSING, ctx, { filename: "data-processing.js" });
-  vm.runInContext(`(function(){\n${CHARTS}\n;window.AudioFeatureExtremes=AudioFeatureExtremes;})();`, ctx);
+  vm.runInContext(`(function(){\n${CHARTS}\n;Object.assign(window, { AudioFeatureExtremes, useFlipRows, moodColor, MOOD_COLORS });})();`, ctx);
   vm.runInContext(
     `(function(){\n${COMPILED}\n;${[...COMPONENTS, "TimelineChart", "SeasonalPage", "AlbumArt", "artSrc", "useEChart", "themeVars", "ChartLoading", "escapeHtml", "formatCompactCount"].map((n) => `window.${n}=${n};`).join("")}})();`,
     ctx, { filename: "echarts-charts.jsx" },
   );
   vm.runInContext(`(function(){\n${DETAIL}\n;window.SearchBox=SearchBox;window.DetailSheet=DetailSheet;})();`, ctx);
+  vm.runInContext(`(function(){\n${EXPLORER}\n})();`, ctx, { filename: "explorer.jsx" });
   return { ctx, rec };
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 20));
+
+test("track results summarize all filtered matches and use known history for the year", () => {
+  const { ctx } = makeRealm();
+  const rows = [
+    { artist: "A", release_year: 2013, py: { 2023: 3 } },
+    { artist: "A", release_year: 2017, last: "2024-09-15" },
+    { artist: "B", release_year: 2005, last: "2023-09-15" },
+    { artist: "C", py: { 2024: 1 } },
+    { artist: "Unknown", artistMissing: true },
+  ];
+  const props = { rows, curYear: 2024 };
+  const render = (values) => React.createElement(ctx.ExplorerSummary, values);
+  const r = TestRenderer.create(render(props));
+  const values = () => r.root.findAllByType("dd").map((n) => n.children.join(""));
+  assert.deepEqual(values(), ["5", "3", "2010s", "50%"]);
+  r.update(render({ ...props, rows: rows.slice(2, 3) }));
+  assert.deepEqual(values(), ["1", "1", "2000s", "100%"]);
+  r.update(render({ ...props, rows: rows.slice(4) }));
+  assert.deepEqual(values(), ["1", "0", "None", "None"]);
+  r.update(render({ ...props, rows: [] }));
+  assert.equal(r.toJSON(), null);
+});
+
+test("track rows use lazy covers and expose coverage states", () => {
+  const { ctx } = makeRealm();
+  const rows = [
+    { i: 0, cid: "track:0", artist: "A", track: "One", art: "/one.jpg", tags: ["pop"], moods: ["Sunny"], mood_source: "centroid", play: 4 },
+    { i: 1, artist: "B & C", track: "Two?", play: 3 },
+  ];
+  let target;
+  const props = { rows, sort: "plays", onOpen: (t) => { target = t; } };
+  const r = TestRenderer.create(React.createElement(ctx.TrackTable, props));
+  const covers = r.root.findAllByType("img");
+  assert.deepEqual(covers.map((n) => n.props.src), ["/one.jpg", "/api/art?artist=B%20%26%20C&track=Two%3F"]);
+  assert.ok(covers.every((n) => n.props.loading === "lazy" && n.props.decoding === "async" && n.props.alt === ""));
+  r.root.findByProps({ "aria-label": "Open history for One" }).props.onClick();
+  assert.equal(target.artwork, "/one.jpg");
+  const [coverage] = r.root.findAllByProps({ role: "img" });
+  assert.match(coverage.props["aria-label"], /Last.fm tags: Present.*MusicBrainz ID: Missing.*Mood tags: Inferred/);
+  assert.equal(r.root.findByProps({ role: "region" }).props.tabIndex, 0);
+  r.update(React.createElement(ctx.TrackTable, { ...props, rows: [] }));
+  assert.deepEqual(r.root.findByProps({ role: "status" }).children, ["None"]);
+});
+
+test("track filter chips remove their own filter and the year shortcut toggles both bounds", () => {
+  const { ctx } = makeRealm();
+  const removed = [], ranged = [];
+  const props = { filters: { decade: "2010" }, sort: "shuffle", years: [2024], curYear: 2024,
+    onRemove: (kind) => removed.push(kind), onRange: (...range) => ranged.push(range) };
+  const render = (values) => React.createElement(ctx.FilterBar, values);
+  const r = TestRenderer.create(render(props));
+  assert.equal(r.root.findByProps({ "aria-label": "Sort tracks" }).props.value, "shuffle");
+  const chip = r.root.findByProps({ "aria-label": "Remove decade filter: 2010s" });
+  assert.equal(chip.type, "button");
+  chip.props.onClick();
+  assert.deepEqual(removed, ["decade"]);
+  const shortcut = () => r.root.findAllByType("button").find((button) => button.children.includes("New this year"));
+  assert.equal(shortcut().props["aria-pressed"], false);
+  shortcut().props.onClick();
+  r.update(render({ ...props, filters: { firstFrom: "2024", firstTo: "2024" } }));
+  assert.equal(shortcut().props["aria-pressed"], true);
+  shortcut().props.onClick();
+  assert.deepEqual(ranged, [["firstFrom", "2024"], ["firstTo", "2024"], ["firstFrom", ""], ["firstTo", ""]]);
+});
+
+test("track sort, filter and shuffle FLIP only the visible rows and honor reduced motion", () => {
+  const { ctx } = makeRealm();
+  const listeners = new Set();
+  const media = {
+    matches: false,
+    addEventListener: (_, fn) => listeners.add(fn),
+    removeEventListener: (_, fn) => listeners.delete(fn),
+  };
+  ctx.matchMedia = (query) => query.includes("reduced-motion") ? media : { addEventListener() {} };
+  ctx.readPref = () => "off";
+  ctx.innerHeight = 170;
+  vm.runInContext(MOTION, ctx, { filename: "motion.js" });
+  const calls = [];
+  const animations = [];
+  const rows = Array.from({ length: 80 }, (_, i) => ({ i, artist: "A", track: "T" + i, play: i }));
+  const layout = (order) => order.slice(0, 60).map(({ i }, index) => ({
+    dataset: { flipKey: String(i) },
+    offsetTop: 40 + index * 50,
+    offsetHeight: 50,
+    getBoundingClientRect() { return { top: 30 + this.offsetTop, left: 10 }; },
+    getAnimations: () => [],
+    animate(frames) {
+      calls.push({ i, first: frames[0] });
+      const animation = { cancel() { this.cancelled = true; } };
+      animations.push(animation);
+      return animation;
+    },
+  }));
+  const body = {
+    parentElement: { getBoundingClientRect: () => ({ top: 30 }) },
+    closest: () => ({ getBoundingClientRect: () => ({ top: 30, bottom: 3100 }) }),
+    rows: layout(rows),
+    getAnimations: () => animations,
+  };
+  const capture = ctx.MOTION.captureRects;
+  let nextOrder = rows;
+  ctx.MOTION.captureRects = (ref) => {
+    const result = capture(ref);
+    body.rows = layout(nextOrder);
+    return result;
+  };
+  const render = (rows, sort) => React.createElement(ctx.TrackTable, { rows, sort });
+  let r;
+  TestRenderer.act(() => {
+    r = TestRenderer.create(render(rows, "track"), { createNodeMock: () => body });
+  });
+  const update = (order, sort) => {
+    calls.length = 0;
+    nextOrder = order;
+    TestRenderer.act(() => r.update(render(order, sort)));
+  };
+  update([rows[1], rows[0], ...rows.slice(2)], "plays");
+  assert.deepEqual(calls.map(({ i, first }) => [i, first.translate]), [[1, "0.0px 50.0px"], [0, "0.0px -50.0px"]]);
+  update(rows.slice(1), "plays");
+  assert.deepEqual(calls.map(({ i }) => i), [2]);
+  update([...rows].reverse(), "shuffle");
+  assert.deepEqual(calls.map(({ i, first }) => [i, first.opacity]), [[79, 0], [78, 0]]);
+  media.matches = true;
+  for (const fn of listeners) fn(media);
+  assert.ok(animations.every((a) => a.cancelled));
+  update(rows, "track");
+  assert.deepEqual(calls, []);
+  TestRenderer.act(() => r.unmount());
+});
 
 /** Re-check `cond` inside act() until it holds or ~1 s passes. */
 async function waitFor(cond) {
