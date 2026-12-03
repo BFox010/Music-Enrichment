@@ -120,8 +120,9 @@ def api_moods(window: Optional[str] = _WINDOW):
 
 
 @app.get("/api/seasonal")
-def api_seasonal(season: str = Query(..., pattern="^(winter|spring|summer|fall)$")):
-    return metrics.seasonal(season)
+def api_seasonal(season: str = Query(..., pattern="^(winter|spring|summer|fall)$"),
+                 tz: Optional[str] = None):
+    return metrics.seasonal(season, tz=tz)
 
 
 @app.get("/api/search")
@@ -154,8 +155,22 @@ def api_timeline(
 
 
 @app.get("/api/time-of-day")
-def api_time_of_day(year: Optional[int] = Query(None), window: Optional[str] = _WINDOW):
-    return metrics.time_of_day(year=year, window=window)
+def api_time_of_day(year: Optional[int] = Query(None), window: Optional[str] = _WINDOW,
+                    tz: Optional[str] = None):
+    return metrics.time_of_day(year=year, window=window, tz=tz)
+
+
+@app.get("/api/listening-story")
+def api_listening_story(window: Optional[str] = _WINDOW, tz: Optional[str] = None):
+    return metrics.listening_story(window=window, tz=tz)
+
+
+@app.get("/api/day")
+def api_day(date: str, tz: Optional[str] = None):
+    try:
+        return metrics.day_plays(date, tz=tz)
+    except metrics.InvalidDay as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/api/albums")

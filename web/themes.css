@@ -846,6 +846,62 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
 .season-key i { display: inline-block; width: 14px; height: 0; margin: 0 5px 3px 8px; vertical-align: middle; }
 .season-key .k-season { border-top: 3px solid var(--season-c); }
 .season-key .k-rest { border-top: 1.5px dashed var(--muted-s); }
+/* Listening Map story. Parts of the day share one hue family so the ribbon reads as one day. */
+.map-page { --season-c: var(--accent); --dp-night: #5b5bd6; --dp-morning: #f2b84b; --dp-afternoon: #f08a5d; --dp-evening: #b06ee8; }
+.map-hero { padding: 30px 30px 22px;
+  background: radial-gradient(110% 80% at 0% 0%, color-mix(in oklab, var(--accent) 22%, transparent), transparent 62%), var(--panel); }
+.map-hero-text > * { animation: s-rise .6s cubic-bezier(.2,.7,.2,1) both; }
+.map-hero-text > :nth-child(2) { animation-delay: 80ms; }
+.map-hero-text > :nth-child(3) { animation-delay: 160ms; }
+.day-ribbon { position: relative; display: grid; grid-template-columns: repeat(24, 1fr); gap: 4px; align-items: end; height: 120px; margin: 24px 0 30px; }
+.day-bar { height: 100%; display: flex; align-items: flex-end; }
+.day-bar i { display: block; width: 100%; height: max(3px, var(--h)); border-radius: 4px 4px 2px 2px; background: var(--dp); opacity: .8;
+  transform-origin: bottom; animation: day-grow .8s cubic-bezier(.2,.7,.2,1) both; animation-delay: calc(var(--i) * 28ms + 150ms); transition: opacity .2s; }
+.day-bar:hover i { opacity: 1; }
+.day-bar.peak i { opacity: 1; box-shadow: 0 0 16px color-mix(in oklab, var(--dp) 70%, transparent); }
+@keyframes day-grow { from { transform: scaleY(0); } }
+.dp-night { --dp: var(--dp-night); } .dp-morning { --dp: var(--dp-morning); }
+.dp-afternoon { --dp: var(--dp-afternoon); } .dp-evening { --dp: var(--dp-evening); }
+.day-ribbon-axis { position: absolute; left: 0; right: 0; bottom: -20px; height: 14px; }
+.day-ribbon-axis span { position: absolute; transform: translateX(-2px); font-family: var(--font-mono); font-size: 10px; color: var(--muted-s); }
+button.sstat.map-busy { appearance: none; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.map-busy:hover .sstat-val { color: var(--accent-2); }
+
+.day-panel { margin-top: 14px; padding-top: 16px; border-top: 1px solid var(--line); animation: s-rise .4s ease both; }
+.day-panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
+.day-panel-head h4 { margin: 4px 0 0; font-family: var(--font-display); font-size: 20px; color: var(--text); }
+.day-plays { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 18px; max-height: 360px; overflow-y: auto; }
+.day-plays li { display: flex; align-items: center; gap: 10px; padding: 5px 0; min-width: 0; animation: s-rise .35s ease both; animation-delay: calc(var(--i) * 18ms); }
+.day-time { font-family: var(--font-mono); font-size: 11px; color: var(--muted-s); width: 38px; flex-shrink: 0; }
+.day-meta { display: flex; flex-direction: column; min-width: 0; }
+.day-meta b, .day-meta span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.day-meta b { font-size: 13px; font-weight: 600; color: var(--text); }
+.day-meta span { font-size: 11.5px; color: var(--muted-s); }
+
+.routine-lede { margin: -4px 0 6px; font-size: 14px; color: var(--text-2); }
+.routine-lede b { color: var(--accent-2); }
+.routine-chart { width: 100%; height: 320px; }
+
+.session-facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 6px; }
+.session-facts div { display: flex; flex-direction: column; }
+.session-facts b { font-family: var(--font-display); font-size: 24px; color: var(--text); }
+.session-facts span { font-size: 11.5px; color: var(--muted-s); }
+.session-chart { width: 100%; height: 210px; }
+.longest-body { display: flex; gap: 20px; align-items: flex-start; }
+.longest-body .album-art { border-radius: 10px; box-shadow: 0 14px 34px -14px rgba(0,0,0,.8); }
+.longest-len { font-family: var(--font-display); font-size: 40px; font-weight: 700; color: var(--text); line-height: 1; }
+.longest-sub { font-size: 12.5px; color: var(--muted-s); margin: 6px 0 14px; }
+.longest-artists { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.longest-artists li { display: flex; justify-content: space-between; gap: 16px; font-size: 13px; color: var(--text-2); border-bottom: 1px solid var(--line-soft); padding-bottom: 5px; }
+.longest-artists .num { color: var(--muted-s); }
+@media (max-width: 640px) {
+  .map-hero { padding: 22px 16px 16px; }
+  .day-ribbon { gap: 2px; height: 90px; }
+  .session-facts b { font-size: 19px; }
+  .longest-body { flex-direction: column; }
+}
+@media (prefers-reduced-motion: reduce) { .day-bar i, .day-plays li, .day-panel, .map-hero-text > * { animation: none; } }
+
 .compass-key { display: flex; justify-content: center; gap: 14px; margin-top: 4px; font-size: 11.5px; color: var(--muted-s); }
 .compass-key span { display: inline-flex; align-items: center; gap: 6px; transition: color .3s; }
 .compass-key i { width: 8px; height: 8px; border-radius: 50%; background: var(--season); opacity: .6; }

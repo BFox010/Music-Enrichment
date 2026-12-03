@@ -590,3 +590,34 @@ test("cubeWindowCounts counts every scrobble per timeframe, matched or not", () 
   assert.equal(counts.week_this, 0);
   assert.equal(cubeWindowCounts(null), null);
 });
+
+
+test("hourLabel reads a clock hour, wrapping and with minutes", () => {
+  assert.equal(hourLabel(0), "12am");
+  assert.equal(hourLabel(13), "1pm");
+  assert.equal(hourLabel(21.5), "9:30pm");
+  assert.equal(hourLabel(25), "1am");
+  assert.equal(hourLabel(-1), "11pm");
+});
+
+test("daypartHeadline names the busiest part of the day", () => {
+  const h = daypartHeadline({ night: 10, morning: 5, afternoon: 20, evening: 65 });
+  assert.equal(h.title, "You're an evening listener");
+  assert.equal(h.share, 0.65);
+  assert.equal(daypartHeadline({}), null);
+});
+
+test("routineShift measures the move the short way round the clock", () => {
+  assert.equal(hourShift(23, 1), 2);
+  assert.equal(hourShift(1, 23), -2);
+  const r = routineShift([{ year: 2020, mean_hour: 16 }, { year: 2026, mean_hour: 21.5 }]);
+  assert.deepEqual([r.hours, r.later], [5.5, true]);
+  assert.equal(routineShift([{ year: 2020, mean_hour: 22 }, { year: 2021, mean_hour: 22.6 }]), null);
+  assert.equal(routineShift([{ year: 2020, mean_hour: 22 }]), null);
+});
+
+test("fmtMinutes", () => {
+  assert.equal(fmtMinutes(45), "45 min");
+  assert.equal(fmtMinutes(130), "2h 10m");
+  assert.equal(fmtMinutes(120), "2h");
+});
