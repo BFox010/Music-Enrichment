@@ -126,9 +126,9 @@ function makeRealm() {
   };
   vm.createContext(ctx);
   vm.runInContext(PROCESSING, ctx, { filename: "data-processing.js" });
-  vm.runInContext(`(function(){\n${CHARTS}\n;window.AudioFeatureExtremes=AudioFeatureExtremes;})();`, ctx);
+  vm.runInContext(`(function(){\n${CHARTS}\n;window.AudioFeatureExtremes=AudioFeatureExtremes;window.AfxExplainer=AfxExplainer;})();`, ctx);
   vm.runInContext(
-    `(function(){\n${COMPILED}\n;${[...COMPONENTS, "TimelineChart", "SeasonalPage", "AlbumArt", "artSrc", "useEChart", "themeVars", "ChartLoading", "escapeHtml", "formatCompactCount"].map((n) => `window.${n}=${n};`).join("")}})();`,
+    `(function(){\n${COMPILED}\n;${[...COMPONENTS, "TimelineChart", "SeasonalPage", "AlbumArt", "artSrc", "useEChart", "themeVars", "ChartLoading", "escapeHtml", "formatCompactCount", "Reveal", "AfxCount"].map((n) => `window.${n}=${n};`).join("")}})();`,
     ctx, { filename: "echarts-charts.jsx" },
   );
   vm.runInContext(`(function(){\n${DETAIL}\n;window.SearchBox=SearchBox;window.DetailSheet=DetailSheet;})();`, ctx);
@@ -436,10 +436,11 @@ test("audio extremes use library ranks and show genre outliers in the row and de
   const tracks = Array.from({ length: 20 }, (_, i) => ({
     i, artist: "A", track: String(i), genres: ["Rock"], af: { energy: i / 19 },
   }));
-  const renderer = await mount(realm, "AudioFeatureExtremes", { tracks, isInWindow: (t) => t.i === 19 });
+  const renderer = await mount(realm, "AudioFeatureExtremes", { tracks, matches: (t) => t.i === 19 });
   try {
     const rows = renderer.root.findAllByProps({ className: "afx-row" });
     assert.equal(rows.length, 2);
+    assert.equal(rows[0].findByType("img").props.src, "/api/art?artist=A&track=19");
     assert.equal(rows[0].findByProps({ className: "afx-val" }).children.join(""), "1.000 · top 5%");
     assert.equal(rows[0].findByProps({ className: "afx-bar" }).children[0].props.style.left, "97.5%");
     assert.match(rows[0].findByProps({ className: "afx-unusual" }).props.title, /different recording/);
@@ -448,6 +449,135 @@ test("audio extremes use library ranks and show genre outliers in the row and de
   } finally {
     await TestRenderer.act(async () => renderer.unmount());
   }
+});
+
+test("Audio Features combines live ranges, comparison and brushing across the charts and extremes", async () => {
+  const realm = makeRealm();
+  const { ctx, rec } = realm;
+  ctx.echarts = ctx.echartsStub;
+  ctx.matchMedia = () => ({ matches: true });
+  const tracks = [
+    { artist: "A", track: "Steady", af: { energy: 0.49996, valence: 0.5, tempo: 120 } },
+    { artist: "A", track: "Fast", af: { energy: 0.8, valence: 0.75, tempo: 160 } },
+    { artist: "B", track: "Slow", af: { energy: 0.6, valence: 0.55, tempo: 90 } },
+    { artist: "C", track: "Unknown tempo", af: { energy: 0.7, valence: 0.6 } },
+    { artist: "B", track: "Low valence", af: { energy: 0.6, valence: 0.25, tempo: 120 } },
+    { artist: "C", track: "Outside the timeframe", af: { energy: 0.55, valence: 0.55, tempo: 120 } },
+  ].map((row, i) => ({ ...row, i, artwork_url: i === 0 ? "/steady.jpg" : null }));
+  ctx.fetch = async () => ({
+    ok: true,
+    json: async () => ({
+      scatter: tracks.slice(0, -1).map(({ artist, track, af }) => ({
+        artist, track, ...af, energy: Number(af.energy.toFixed(4)), danceability: 0.35, acousticness: 0.6, play_count: 4,
+      })),
+    }),
+  });
+  const renderer = await mount(realm, "AudioFeaturesChart", { tracks, isInWindow: (t) => t.i < 5 });
+  try {
+    const root = renderer.root;
+    const scatter = rec.instances.find((i) => i.latest.series[0].type === "scatter");
+    const distributions = rec.instances.find((i) => i.latest.series[0].type === "bar");
+    const plotted = () => Array.from(scatter.latest.series).flatMap((s) => Array.from(s.data, (p) => p.name.split(" — ")[1])).sort();
+    const listed = () => [...new Set(root.findAllByProps({ className: "afx-track" }).map((n) => n.children[0]))].sort();
+    const button = (name) => root.findAllByType("button").find((b) => b.children[0] === name);
+    const click = (b) => TestRenderer.act(() => b.props.onClick());
+    const range = (name, value) => TestRenderer.act(() => root.findByProps({ "aria-label": name }).props.onChange({ target: { value } }));
+    const remove = (prefix) => click(root.findAllByType("button").find((b) => b.props["aria-label"]?.startsWith(prefix)));
+
+    assert.deepEqual(plotted(), listed());
+    assert.equal(plotted().length, 5);
+    assert.equal(scatter.latest.animation, false);
+    assert.equal(distributions.latest.animation, false);
+    assert.equal(distributions.latest.grid[2].top, distributions.latest.grid[0].top);
+    distributions.element.clientWidth = 340;
+    TestRenderer.act(() => rec.observers.get(distributions.element)());
+    assert.ok(distributions.latest.grid[2].top > distributions.latest.grid[0].top);
+    click(button("Explore "));
+    range("Energy min", "0.5");
+    range("Energy max", "0.75");
+    range("Valence min", "0.5");
+    range("Tempo min", "100");
+    range("Tempo max", "140");
+    assert.deepEqual(plotted(), ["Steady"]);
+    assert.deepEqual(listed(), plotted());
+    assert.ok(root.findAllByType("img").some((img) => img.props.src === "/steady.jpg"));
+    assert.equal(distributions.latest.series[0].data.reduce((sum, n) => sum + n, 0), 1);
+
+    range("Tempo max", "110");
+    assert.equal(scatter.latest, null);
+    assert.deepEqual(listed(), []);
+    assert.ok(root.findAllByProps({ className: "empty" }).every((n) => n.children[0] === "None"));
+    remove("Remove Tempo");
+    assert.deepEqual(plotted(), ["Slow", "Steady", "Unknown tempo"]);
+    assert.deepEqual(listed(), plotted());
+    click(button("Reset"));
+    assert.equal(plotted().length, 5);
+
+    click(button("Compare artists"));
+    assert.deepEqual(Array.from(scatter.latest.series, (s) => s.symbol), ["circle", "diamond"]);
+    assert.deepEqual(plotted(), ["Fast", "Low valence", "Slow", "Steady"]);
+    assert.deepEqual(listed(), plotted());
+    const artistB = root.findAllByType("select").find((n) => n.props.value === "B");
+    assert.equal(artistB.findAllByType("option").find((n) => n.props.value === "A").props.disabled, true);
+    TestRenderer.act(() => artistB.props.onChange({ target: { value: "C" } }));
+    assert.deepEqual(plotted(), ["Fast", "Steady", "Unknown tempo"]);
+    assert.deepEqual(listed(), plotted());
+    const means = root.findAllByProps({ className: "afx-means" }).map((n) => n.findAllByType("dd").map((dd) => dd.children.join("")));
+    assert.deepEqual(means, [["0.65", "0.63"], ["0.70", "0.60"]]);
+    remove("Remove Artist comparison");
+
+    TestRenderer.act(() => root.findByProps({ "aria-label": "X axis feature" }).props.onChange({ target: { value: "tempo" } }));
+    click(button("Brush"));
+    const overlay = root.findByProps({ className: "afx-brush" });
+    scatter.convertFromPixel = ({ gridIndex }, [x, y]) => {
+      assert.equal(gridIndex, 0);
+      return [x - 56, 1 - (y - 16) / 100];
+    };
+    const currentTarget = {
+      setPointerCapture(id) { assert.equal(id, 7); },
+      getBoundingClientRect: () => ({ left: 50, top: 100, width: 300, height: 100 }),
+    };
+    const pointer = (x, y) => ({ currentTarget, button: 0, pointerId: 7, clientX: x + 50, clientY: y + 100 });
+    TestRenderer.act(() => overlay.props.onPointerDown(pointer(140, 60)));
+    TestRenderer.act(() => overlay.props.onPointerMove(pointer(100, 20)));
+    assert.ok(root.findByProps({ className: "afx-brush-box" }));
+    TestRenderer.act(() => overlay.props.onPointerUp(pointer(100, 20)));
+    assert.deepEqual(plotted(), ["Steady"]);
+    assert.deepEqual(listed(), plotted());
+    assert.equal(root.findAllByProps({ className: "afx-brush" }).length, 0);
+    remove("Remove Brush");
+    assert.equal(plotted().length, 4);
+    assert.equal(listed().length, 5);
+  } finally {
+    await TestRenderer.act(async () => renderer.unmount());
+  }
+});
+
+test("How this works opens on the first visit and remembers later choices", async () => {
+  const realm = makeRealm();
+  const prefs = new Map();
+  realm.ctx.localStorage = { getItem: (key) => prefs.get(key) ?? null, setItem: (key, value) => prefs.set(key, value) };
+  const open = (r) => r.root.findByType("button").props["aria-expanded"];
+  const first = await mount(realm, "AfxExplainer", { tracks: [] });
+  assert.equal(open(first), true);
+  assert.equal(prefs.get("afx-explainer"), "seen");
+  TestRenderer.act(() => first.unmount());
+
+  const next = await mount(realm, "AfxExplainer", { tracks: [] });
+  assert.equal(open(next), false);
+  const control = next.root.findByType("button");
+  assert.equal(next.root.findByProps({ id: control.props["aria-controls"] }).props.hidden, true);
+  TestRenderer.act(() => control.props.onClick());
+  assert.equal(open(next), true);
+  TestRenderer.act(() => next.unmount());
+
+  const reopened = await mount(realm, "AfxExplainer", { tracks: [] });
+  assert.equal(open(reopened), true);
+  TestRenderer.act(() => reopened.root.findByType("button").props.onClick());
+  TestRenderer.act(() => reopened.unmount());
+  const collapsed = await mount(realm, "AfxExplainer", { tracks: [] });
+  assert.equal(open(collapsed), false);
+  TestRenderer.act(() => collapsed.unmount());
 });
 
 test("Seasonal restores tabs from the hash and an older request cannot refill its cache", async () => {
@@ -643,7 +773,7 @@ test("names in every tooltip render as text, not markup", async () => {
       const renderer = await mount(realm, name);
       try {
         await waitFor(() => realm.rec.instances.some((i) => i.options.length));
-        const opt = realm.rec.instances.flatMap((i) => i.options).find((o) => o.tooltip);
+        const opt = realm.rec.instances.flatMap((i) => i.options).find((o) => typeof o.tooltip?.formatter === "function");
         const fmt = opt.tooltip.formatter;
         const series = opt.series[0];
         if (name === "AudioFeaturesChart") shown.push(fmt({ data: series.data[0] }));

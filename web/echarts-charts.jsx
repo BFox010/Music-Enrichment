@@ -1148,149 +1148,437 @@ const AF_FEATURES = {
 /* Outlives a page switch, like __trajectoryState. */
 const __afState = { x: "energy", y: "valence" };
 const AF_HISTS = [
-  { key: "energy",       label: "Energy",      color: "#e040fb" },
-  { key: "valence",      label: "Valence",     color: "#40c4ff" },
-  { key: "danceability", label: "Danceability",color: "#69f0ae" },
-  { key: "acousticness", label: "Acousticness",color: "#ffab40" },
+  { key: "energy",       color: "--accent" },
+  { key: "valence",      color: "--accent-2" },
+  { key: "danceability", color: "--season-spring" },
+  { key: "acousticness", color: "--season-winter" },
 ];
 
-function AudioFeaturesChart({ active, refreshVersion = 0, win = "" }) {
-  const scRef   = useRef(null);
-  const histRef = useRef(null);
-  const scChart   = useEChart(scRef);
-  const histChart = useEChart(histRef);
-  const [loading, setLoading] = useState(true);
-  const [xKey, setXKey] = useState(__afState.x);
-  const [yKey, setYKey] = useState(__afState.y);
-  useEffect(() => { __afState.x = xKey; __afState.y = yKey; });
-  const fx = AF_FEATURES[xKey], fy = AF_FEATURES[yKey];
+const AFX_PLOT_GRID = { top: 16, bottom: 44, left: 56, right: 16 };
+const AFX_LEVERS = ["energy", "valence", "tempo"];
+const AFX_SHAPES = ["circle", "diamond"];
 
-  const [afData, setAfData] = useState(null);
-  const points = useMemo(
-    () => (afData?.scatter || []).filter((d) => d[xKey] != null && d[yKey] != null),
-    [afData, xKey, yKey],
+function afxMatches(artist, values, ranges, pair) {
+  return (!pair || pair.includes(artist)) && ranges.every(([key, [lower, upper]]) => {
+    const value = values?.[key];
+    if (!Number.isFinite(value)) return false;
+    // Match the scatter API's four-decimal precision at filter boundaries.
+    const rounded = Number(value.toFixed(4));
+    return rounded >= lower && rounded <= upper;
+  });
+}
+
+function afxAxisRange(rows, key) {
+  if (AF_FEATURES[key].bounded) return [0, 1];
+  let min = Infinity, max = -Infinity;
+  for (const row of rows) {
+    if (!Number.isFinite(row[key])) continue;
+    min = Math.min(min, row[key]);
+    max = Math.max(max, row[key]);
+  }
+  if (!Number.isFinite(min)) return key === "tempo" ? [0, 300] : [-40, 0];
+  const step = key === "tempo" ? 10 : 5;
+  const lower = Math.floor(min / step) * step;
+  return [lower, Math.max(Math.ceil(max / step) * step, lower + step)];
+}
+
+function afxRangeLabel(key, [lower, upper]) {
+  const { label, unit } = AF_FEATURES[key];
+  const format = (n) => Number(n.toFixed(4));
+  const bounds = lower === -Infinity ? `≤ ${format(upper)}` : upper === Infinity
+    ? `≥ ${format(lower)}` : `${format(lower)}–${format(upper)}`;
+  return `${label} ${bounds}${unit ? " " + unit : ""}`;
+}
+
+function AfxCount({ value, label }) {
+  const animated = useCountUp(value);
+  return (
+    <span className="afx-count" role="status">
+      <span className="sr-only">{value.toLocaleString()} {label}</span>
+      <span aria-hidden="true"><b className="num">{Math.round(animated).toLocaleString()}</b> {label}</span>
+    </span>
   );
-  const histograms = afData?.histograms;
-  const feats = useMemo(() => AF_HISTS.filter(({ key }) => histograms?.[key]?.length), [histograms]);
+}
+
+function AfxRange({ feature, domain, range, onChange }) {
+  const { label, bounded, unit } = AF_FEATURES[feature];
+  const [min, max] = domain;
+  const low = Math.max(min, Math.min(max, range?.[0] ?? min));
+  const high = Math.max(min, Math.min(max, range?.[1] ?? max));
+  const setBound = (index, value) => {
+    const lower = index === 0 ? Math.min(value, high) : low;
+    const upper = index === 1 ? Math.max(value, low) : high;
+    onChange(feature, lower === min && upper === max ? null : [
+      lower === min ? -Infinity : lower, upper === max ? Infinity : upper,
+    ]);
+  };
+  const pct = (v) => ((v - min) / (max - min || 1)) * 100;
+  return (
+    <fieldset className="afx-range">
+      <legend>{label}{unit ? ` · ${unit}` : ""}</legend>
+      <div className="afx-range-values num" aria-hidden="true">{low} – {high}</div>
+      {/* Two inputs share one track; only their thumbs take pointer events. */}
+      <div className="afx-range-track" style={{ "--lo": `${pct(low)}%`, "--hi": `${pct(high)}%` }}>
+        {[[0, "min", low], [1, "max", high]].map(([index, name, value]) => (
+          <input key={name} type="range" aria-label={`${label} ${name}`} aria-valuetext={unit ? `${value} ${unit}` : undefined}
+            min={min} max={max} step={bounded ? 0.01 : 1} value={value}
+            onChange={(e) => setBound(index, Number(e.target.value))} />
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+function AfxBrush({ chart, onSelect }) {
+  const start = useRef(null);
+  const [box, setBox] = useState(null);
+  const point = (e) => {
+    const { left, top, width, height } = e.currentTarget.getBoundingClientRect();
+    return [Math.max(0, Math.min(width, e.clientX - left)), Math.max(0, Math.min(height, e.clientY - top))];
+  };
+  const clear = () => {
+    start.current = null;
+    setBox(null);
+  };
+  return (
+    <div className="afx-brush" aria-hidden="true" style={AFX_PLOT_GRID}
+      onPointerDown={(e) => {
+        if (e.button !== 0 || start.current) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        start.current = { id: e.pointerId, point: point(e) };
+      }}
+      onPointerMove={(e) => {
+        if (start.current?.id !== e.pointerId) return;
+        const [x, y] = point(e);
+        const [x0, y0] = start.current.point;
+        setBox({ left: Math.min(x, x0), top: Math.min(y, y0), width: Math.abs(x - x0), height: Math.abs(y - y0) });
+      }}
+      onLostPointerCapture={clear}
+      onPointerUp={(e) => {
+        if (start.current?.id !== e.pointerId) return;
+        const from = start.current.point;
+        const to = point(e);
+        clear();
+        if (Math.abs(to[0] - from[0]) < 4 || Math.abs(to[1] - from[1]) < 4) return;
+        const toData = ([x, y]) => chart.convertFromPixel({ gridIndex: 0 }, [x + AFX_PLOT_GRID.left, y + AFX_PLOT_GRID.top]);
+        const a = toData(from), b = toData(to);
+        if (Array.isArray(a) && Array.isArray(b) && a.every(Number.isFinite) && b.every(Number.isFinite)) {
+          onSelect(a.map((value, i) => [Math.min(value, b[i]), Math.max(value, b[i])].map((n) => Number(n.toFixed(4)))));
+        }
+      }}>
+      {box && <span className="afx-brush-box" style={box} />}
+    </div>
+  );
+}
+
+function AfxCompareCard({ artist, cover, points, xKey, yKey, index }) {
+  const mean = (key) => points.length
+    ? AF_FEATURES[key].fmt(points.reduce((sum, row) => sum + row[key], 0) / points.length)
+    : "None";
+  return (
+    <div className="afx-cohort">
+      <div className="afx-cohort-head">
+        <AlbumArt src={cover.artwork_url || cover.art || artSrc(artist, cover.track)} album={artist} size={36} />
+        <div className="afx-cohort-name">
+          <strong>{artist}</strong>
+          <AfxCount value={points.length} label="tracks" />
+        </div>
+        <span className={`afx-symbol afx-symbol-${AFX_SHAPES[index]}`} aria-hidden="true" />
+      </div>
+      <dl className="afx-means" aria-label="Average plotted values">
+        {[xKey, yKey].map((key) => (
+          <div key={key}><dt title="Mean across plotted tracks">{AF_FEATURES[key].label}</dt><dd className="num">{mean(key)}</dd></div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+function AfxDistributions({ active, loading, rows }) {
+  const ref = useRef(null);
+  const [width, setWidth] = useState(800);
+  const chart = useEChart(ref, setWidth);
+  const cols = width < 540 ? 2 : 4;
+  const histograms = useMemo(() => AF_HISTS.flatMap(({ key, color }) => {
+    const counts = Array(10).fill(0);
+    let total = 0;
+    for (const row of rows) {
+      if (!Number.isFinite(row[key])) continue;
+      counts[Math.max(0, Math.min(9, Math.floor(row[key] * 10)))]++;
+      total++;
+    }
+    return total ? [{ key, color, counts }] : [];
+  }), [rows]);
+  const height = cols === 2 && histograms.length > 2 ? 280 : 180;
 
   useEffect(() => {
+    if (!active || loading || !chart.current) return;
+    if (!histograms.length) return chart.current.clear();
+    const c = themeVars();
+    const styles = getComputedStyle(document.documentElement);
+    const columns = Math.min(cols, histograms.length);
+    const cell = 100 / columns;
+    const max = Math.max(...histograms.flatMap(({ counts }) => counts));
+    const maxCount = Math.ceil(max / 4) * 4;
+    const bins = Array.from({ length: 10 }, (_, i) => (i / 10).toFixed(1));
+    const y = (i) => Math.floor(i / columns) * (height / Math.ceil(histograms.length / columns));
+    chart.current.resize();
+    chart.current.setOption({
+      animation: !prefersReducedMotion(),
+      animationDuration: 420, animationDurationUpdate: 350, animationEasingUpdate: "cubicOut",
+      tooltip: { trigger: "axis", confine: true, backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text } },
+      title: histograms.map(({ key }, i) => ({
+        text: AF_FEATURES[key].label, left: `${(i % columns + 0.5) * cell}%`, top: y(i) + 4,
+        textAlign: "center", textStyle: { color: c.text2, fontSize: 12, fontWeight: 500 },
+      })),
+      grid: histograms.map((_, i) => ({
+        left: (i % columns) * width / columns + 30,
+        width: Math.max(1, width / columns - 40),
+        top: y(i) + 30, height: height / Math.ceil(histograms.length / columns) - 60,
+      })),
+      xAxis: histograms.map((_, i) => ({
+        gridIndex: i, type: "category", data: bins,
+        axisLabel: { color: c.muted, fontSize: 10, interval: (j) => j === 0 || j === 5 || j === 9 },
+        axisLine: { lineStyle: { color: c.line } }, axisTick: { show: false },
+      })),
+      yAxis: histograms.map((_, i) => ({
+        gridIndex: i, type: "value", max: maxCount, minInterval: 1,
+        axisLabel: { show: i % columns === 0, color: c.muted, fontSize: 9, formatter: formatCompactCount },
+        splitLine: { lineStyle: { color: c.line, type: "dashed" } },
+      })),
+      series: histograms.map(({ key, color, counts }, i) => ({
+        id: key, type: "bar", xAxisIndex: i, yAxisIndex: i, data: counts,
+        itemStyle: { color: styles.getPropertyValue(color).trim() || c.accent, opacity: 0.85, borderRadius: [3, 3, 0, 0] },
+      })),
+    }, { replaceMerge: ["title", "grid", "xAxis", "yAxis", "series"] });
+  }, [active, chart.current, cols, height, histograms, loading, width]);
+
+  return (
+    <Reveal className="block">
+      <div className="card afx-card">
+        <div className="card-head norule">
+          <h3 className="card-title">Feature distributions</h3>
+          <span className="card-meta" title="Tracks in the current selection per 0.1 interval">Tracks per bin</span>
+        </div>
+        {loading && <ChartLoading height={height} />}
+        {!loading && !histograms.length && <div className="empty">None</div>}
+        <div ref={ref} role="img" aria-label="Track counts by audio feature and value"
+          style={{ height, display: loading || !histograms.length ? "none" : undefined }} />
+      </div>
+    </Reveal>
+  );
+}
+
+function AudioFeaturesChart({ active, refreshVersion = 0, win = "", tracks, isInWindow }) {
+  const plot = useRef(null);
+  const exploreControl = useRef(null);
+  const chart = useEChart(plot);
+  const [response, setResponse] = useState(null);
+  const [xKey, setXKey] = useState(__afState.x);
+  const [yKey, setYKey] = useState(__afState.y);
+  const [explore, setExplore] = useState(false);
+  const [ranges, setRanges] = useState({});
+  const [brush, setBrush] = useState(null);
+  const [brushing, setBrushing] = useState(false);
+  const [artists, setArtists] = useState(null);
+  const controlsId = React.useId();
+  const plotId = React.useId();
+  const fx = AF_FEATURES[xKey], fy = AF_FEATURES[yKey];
+
+  useEffect(() => { __afState.x = xKey; __afState.y = yKey; }, [xKey, yKey]);
+  useEffect(() => {
+    setBrushing(false);
     if (!active) return;
-    setLoading(true);
+    setResponse(null);
     let stale = false;
+    const finish = (data) => { if (!stale) setResponse({ data, win, refreshVersion }); };
     fetch(withQuery("/api/audio-features", winQ(win)))
       .then((r) => r.ok ? r.json() : Promise.reject(r.statusText))
-      .then((d) => {
-        if (stale) return;
-        setAfData(d);
-        setLoading(false);
-      })
-      .catch(() => { if (!stale) { setAfData(null); setLoading(false); } });
+      .then(finish, () => finish(null));
     return () => { stale = true; };
   }, [active, refreshVersion, win]);
 
+  const loading = response?.win !== win || response?.refreshVersion !== refreshVersion;
+  const raw = useMemo(() => (response?.data?.scatter || []).map((row, index) => ({ ...row, index })), [response]);
+  const limits = useMemo(() => Object.fromEntries(
+    Object.keys(AF_FEATURES).map((key) => [key, afxAxisRange(raw, key)]),
+  ), [raw]);
+  const maxPlays = useMemo(() => raw.reduce((max, row) => Math.max(max, row.play_count || 1), 1), [raw]);
+  const artistData = useMemo(() => {
+    const counts = new Map();
+    for (const row of raw) {
+      if (!row.artist) continue;
+      const prior = counts.get(row.artist);
+      if (prior) prior.count++;
+      else counts.set(row.artist, { count: 1, cover: row });
+    }
+    const names = [...counts.keys()].sort((a, b) => a.localeCompare(b));
+    const defaults = [...names].sort((a, b) => counts.get(b).count - counts.get(a).count).slice(0, 2);
+    return { counts, names, defaults };
+  }, [raw]);
+  const pair = artists && artists.every((name) => artistData.counts.has(name)) ? artists : null;
   useEffect(() => {
-    if (!active || loading) return;
+    if (!loading && artists && !pair) setArtists(null);
+  }, [loading, artists, pair]);
+  const bounds = useMemo(() => [
+    ...Object.entries(ranges),
+    ...Object.entries(brush || {}),
+  ], [ranges, brush]);
+  const filtered = useMemo(() => raw.filter((row) => afxMatches(row.artist, row, bounds, pair)), [raw, bounds, pair]);
+  const points = useMemo(
+    () => filtered.filter((row) => Number.isFinite(row[xKey]) && Number.isFinite(row[yKey])),
+    [filtered, xKey, yKey],
+  );
+  const clouds = useMemo(() => pair ? pair.map((artist) => points.filter((row) => row.artist === artist)) : [points], [pair, points]);
+  const matchesTrack = useCallback((t) => (!isInWindow || isInWindow(t)) && afxMatches(t.artist, t.af, bounds, pair),
+    [isInWindow, bounds, pair]);
+  const setRange = (key, range) => setRanges((prior) => {
+    const next = { ...prior };
+    if (range) next[key] = range;
+    else delete next[key];
+    return next;
+  });
+  const reset = (e) => {
+    if (e?.detail === 0) exploreControl.current?.focus();
+    setRanges({});
+    setBrush(null);
+    setBrushing(false);
+    setArtists(null);
+  };
+  const chips = [
+    ...Object.entries(ranges).map(([key, range]) => [key, afxRangeLabel(key, range), () => setRange(key, null)]),
+    ...(brush ? [["brush", "Brush · " + Object.entries(brush).map(([key, range]) => afxRangeLabel(key, range)).join(" · "), () => setBrush(null)]] : []),
+    ...(pair ? [["artists", "Artist comparison", () => setArtists(null)]] : []),
+  ];
+
+  useEffect(() => {
+    if (!active || loading || !chart.current) return;
+    if (!points.length) return chart.current.clear();
     const c = themeVars();
-
-    if (scChart.current && !points.length) scChart.current.clear();
-    if (scChart.current && points.length) {
-      scChart.current.resize();
-      const maxP = Math.max(...points.map((d) => d.play_count || 1));
-      const axis = (f) => ({
-        name: f.unit ? `${f.label} (${f.unit})` : f.label, nameLocation: "middle",
-        type: "value", ...(f.bounded ? { min: 0, max: 1 } : { scale: true }),
-        nameTextStyle: { color: c.text2, fontSize: 12, fontWeight: 500 }, axisLabel: { color: c.muted },
-        splitLine: { lineStyle: { color: c.line, type: "dashed" } },
-      });
-      // notMerge: a merge keeps the old pair's min/max on an axis that now auto-scales.
-      scChart.current.setOption({
-        backgroundColor: "transparent",
-        tooltip: {
-          formatter: (p) => `<b>${escapeHtml(p.data.name)}</b><br>${fx.label}: ${fx.fmt(p.data.value[0])}<br>${fy.label}: ${fy.fmt(p.data.value[1])}<br>Plays: ${p.data.value[2]}`,
-          backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text },
-        },
-        grid: { top: 24, bottom: 52, left: 64, right: 20 },
-        xAxis: { ...axis(fx), nameGap: 30 },
-        yAxis: { ...axis(fy), nameGap: 42, nameRotate: 90 },
-        series: [{
-          type: "scatter",
-          data: points.map((d) => ({
-            value: [d[xKey], d[yKey], d.play_count],
-            name: `${d.artist} — ${d.track}`,
-            symbolSize: Math.max(4, Math.sqrt((d.play_count || 1) / maxP) * 18),
-          })),
-          itemStyle: { color: c.accent, opacity: 0.6 },
-          emphasis: { itemStyle: { opacity: 1 } },
-        }],
-      }, true);
-    }
-
-    if (histChart.current && !feats.length) histChart.current.clear();
-    if (histChart.current && feats.length) {
-      histChart.current.resize();
-      const cols  = feats.length;
-      const gridW = Math.floor(100 / cols);
-      histChart.current.setOption({
-        backgroundColor: "transparent",
-        tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text } },
-        title: feats.map((f, i) => ({
-          text: f.label, textStyle: { color: c.text2, fontSize: 12, fontWeight: "normal" },
-          left: `${i * gridW + gridW / 2}%`, top: 8, textAlign: "center",
+    const contrast = getComputedStyle(document.documentElement).getPropertyValue("--accent-2").trim() || "#fbbf24";
+    const axis = (f, [min, max]) => ({
+      name: f.unit ? `${f.label} (${f.unit})` : f.label, nameLocation: "middle",
+      type: "value", min, max,
+      nameTextStyle: { color: c.text2, fontSize: 12, fontWeight: 500 },
+      axisLabel: { color: c.muted, hideOverlap: true },
+      splitLine: { lineStyle: { color: c.line, type: "dashed" } },
+    });
+    chart.current.resize();
+    chart.current.setOption({
+      animation: !prefersReducedMotion(),
+      animationDuration: 420, animationDurationUpdate: 350, animationEasingUpdate: "cubicOut",
+      tooltip: {
+        formatter: ({ data }) => `<b>${escapeHtml(data.name)}</b><br>${fx.label}: ${fx.fmt(data.value[0])}<br>${fy.label}: ${fy.fmt(data.value[1])}<br>Plays: ${data.value[2]}`,
+        confine: true, backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text },
+        extraCssText: "max-width: min(300px, 65vw); white-space: normal; overflow-wrap: anywhere;",
+      },
+      grid: AFX_PLOT_GRID,
+      xAxis: { ...axis(fx, limits[xKey]), nameGap: 28 },
+      yAxis: { ...axis(fy, limits[yKey]), nameGap: 38, nameRotate: 90 },
+      series: clouds.map((rows, i) => ({
+        id: `cloud-${i}`, type: "scatter", symbol: AFX_SHAPES[i],
+        data: rows.map((row) => ({
+          id: String(row.index), value: [row[xKey], row[yKey], row.play_count || 0],
+          name: `${row.artist} — ${row.track}`,
+          symbolSize: Math.max(5, Math.sqrt((row.play_count || 1) / maxPlays) * 18),
         })),
-        grid: feats.map((_, i) => ({ left: `${i * gridW + 1}%`, width: `${gridW - 2}%`, top: 36, bottom: 30 })),
-        xAxis: feats.map((f, i) => ({
-          gridIndex: i, type: "category",
-          data: histograms[f.key].map((b) => b.bin_start.toFixed(1)),
-          axisLabel: { color: c.muted, fontSize: 9, rotate: 45 },
-          axisLine: { lineStyle: { color: c.line } },
-        })),
-        yAxis: feats.map((_, i) => ({
-          gridIndex: i, type: "value",
-          axisLabel: { show: i === 0, color: c.muted, fontSize: 10 },
-          splitLine: { lineStyle: { color: c.line, type: "dashed" } },
-        })),
-        series: feats.map((f, i) => ({
-          type: "bar", xAxisIndex: i, yAxisIndex: i,
-          data: histograms[f.key].map((b) => b.count),
-          itemStyle: { color: f.color, opacity: 0.85, borderRadius: [2, 2, 0, 0] },
-        })),
-      }, true);
-    }
-  }, [active, loading, points, fx, fy, feats, histograms, scChart.current, histChart.current]);
+        itemStyle: { color: i ? contrast : c.accent, opacity: pair ? 0.8 : 0.6 },
+        emphasis: { itemStyle: { opacity: 1 } },
+      })),
+    }, { replaceMerge: ["series"] });
+  }, [active, chart.current, clouds, fx, fy, limits, loading, maxPlays, pair, points.length, xKey, yKey]);
 
   return (
-    <section className="block">
-      <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-        <div className="card">
+    <div className="afx-page">
+      <Reveal className="block">
+        <div className="card afx-card afx-hero">
           <div className="card-head norule">
             <h3 className="card-title">{fx.label} × {fy.label}</h3>
-            <div className="card-tools">
-              {[["X", xKey, setXKey, yKey], ["Y", yKey, setYKey, xKey]].map(([axisName, value, set, other]) => (
-                <label className="fb-sort af-pick" key={axisName}>
-                  <span className="af-pick-label">{axisName}</span>
-                  <select value={value} onChange={(e) => set(e.target.value)} aria-label={`${axisName} axis feature`}>
-                    {Object.entries(AF_FEATURES).map(([k, f]) => (
-                      <option key={k} value={k} disabled={k === other}>{f.label}</option>
+            {!loading && <AfxCount value={points.length} label="plotted tracks" />}
+          </div>
+          <div className="afx-toolbar" onKeyDown={(e) => { if (e.key === "Escape") setBrushing(false); }}>
+            {[["X", xKey, setXKey, yKey], ["Y", yKey, setYKey, xKey]].map(([axis, value, set, other]) => (
+              <label className="afx-picker" key={axis}>
+                <span>{axis}</span>
+                <select value={value} aria-label={`${axis} axis feature`} onChange={(e) => { setBrushing(false); set(e.target.value); }}>
+                  {Object.entries(AF_FEATURES).map(([key, f]) => (
+                    <option key={key} value={key} disabled={key === other}>{f.label}</option>
+                  ))}
+                </select>
+              </label>
+            ))}
+            <div className="afx-actions">
+              <button type="button" className="afx-button" aria-controls={plotId} aria-pressed={brushing}
+                title="Drag a rectangle on the plot. Keyboard: use the ranges in Explore."
+                disabled={!brushing && (loading || !points.length || !chart.current)} onClick={() => setBrushing(!brushing)}>
+                {brushing ? "Cancel brush" : "Brush"}
+              </button>
+              <button type="button" ref={exploreControl} className="afx-button" aria-controls={controlsId} aria-expanded={explore}
+                onClick={() => setExplore(!explore)}>Explore <span aria-hidden="true">{explore ? "−" : "+"}</span></button>
+            </div>
+          </div>
+          <div id={controlsId} className="afx-explore" hidden={!explore}>
+            <div className="afx-range-grid">
+              {[...new Set([...AFX_LEVERS, xKey, yKey])].map((key) => (
+                <AfxRange key={key} feature={key} domain={limits[key]} range={ranges[key]} onChange={setRange} />
+              ))}
+            </div>
+            <div className="afx-compare-controls">
+              <button type="button" className="afx-button" aria-pressed={!!pair} disabled={artistData.names.length < 2 || loading}
+                onClick={() => setArtists(pair ? null : artistData.defaults)}>Compare artists</button>
+              {pair && pair.map((value, index) => (
+                <label className="afx-picker" key={index}>
+                  <span>Artist {index === 0 ? "A" : "B"}</span>
+                  <select value={value} onChange={(e) => setArtists(pair.map((name, i) => i === index ? e.target.value : name))}>
+                    {artistData.names.map((name) => (
+                      <option key={name} value={name} disabled={name === pair[1 - index]}>{name}</option>
                     ))}
                   </select>
                 </label>
               ))}
-              <span className="card-meta">bubble = play count</span>
             </div>
           </div>
-          <p style={cardDesc}>One bubble per track; bigger = more plays.</p>
-          {loading && <ChartLoading />}
-          {!loading && !points.length && <div className="empty">No tracks with both features</div>}
-          <div ref={scRef} className="echart-wrap" role="img" aria-label={`Tracks plotted by ${fx.label.toLowerCase()} against ${fy.label.toLowerCase()}`} style={{ display: loading || !points.length ? "none" : "block" }} />
+          {chips.length > 0 && (
+            <div className="afx-chips" role="group" aria-label="Active filters">
+              {chips.map(([key, label, remove]) => (
+                <button type="button" className="afx-chip" key={key} aria-label={`Remove ${label}`} onClick={(e) => {
+                  if (e?.detail === 0) {
+                    (chips.length === 1 ? exploreControl.current : e.currentTarget.nextElementSibling)?.focus();
+                  }
+                  remove();
+                }}>
+                  {label} <span aria-hidden="true">×</span>
+                </button>
+              ))}
+              <button type="button" className="afx-button" onClick={reset}>Reset</button>
+            </div>
+          )}
+          {pair && !loading && (
+            <div className="afx-cohorts">
+              {pair.map((artist, i) => (
+                <AfxCompareCard key={artist} artist={artist} cover={artistData.counts.get(artist).cover}
+                  points={clouds[i]} index={i} xKey={xKey} yKey={yKey} />
+              ))}
+            </div>
+          )}
+          {loading && <ChartLoading height={360} />}
+          {!loading && !points.length && <div className="empty">None</div>}
+          <div id={plotId} className="afx-plot" hidden={loading || !points.length}>
+            <div ref={plot} className="afx-scatter" role="img" aria-label={`${points.length} tracks plotted by ${fx.label} and ${fy.label}. Bubble size represents plays.`} />
+            {brushing && chart.current && <AfxBrush chart={chart.current} onSelect={([x, y]) => {
+              setBrush({ [xKey]: x, [yKey]: y });
+              setBrushing(false);
+            }} />}
+          </div>
+          {!loading && !!points.length && (
+            <div className="afx-chart-key" title="One point per track · size by play count">{brushing ? "Drag to select" : "Size · Plays"}</div>
+          )}
+          {active && tracks && <AfxExplainer tracks={tracks} />}
         </div>
-        <div className="card">
-          <div className="card-head norule"><h3 className="card-title">Feature distributions</h3><span className="card-meta">tracks per bin</span></div>
-          {loading && <ChartLoading height={240} />}
-          {!loading && !feats.length && <div className="empty">No features in this timeframe</div>}
-          <div ref={histRef} role="img" aria-label="Distribution of tracks across each audio feature" style={{ width: "100%", height: 240, display: loading || !feats.length ? "none" : "block" }} />
-        </div>
-      </div>
-    </section>
+      </Reveal>
+      <AfxDistributions active={active} loading={loading} rows={filtered} />
+      {active && tracks && <AudioFeatureExtremes tracks={tracks} matches={matchesTrack} />}
+    </div>
   );
 }
 

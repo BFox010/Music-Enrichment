@@ -748,48 +748,163 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
 .rh-tick { fill: var(--muted-s); font-family: var(--font-mono); font-size: 9px; letter-spacing: .04em; }
 
 /* audio-feature extremes (top/bottom tracks per feature) */
-.afx-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 26px; }
-.afx-col-title { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted-s); font-weight: 600; margin-bottom: 12px; }
-.afx-scroll { max-height: 560px; overflow-y: auto; padding-right: 8px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-.afx-scroll::-webkit-scrollbar { width: 8px; }
-.afx-scroll::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
-.afx-scroll::-webkit-scrollbar-track { background: transparent; }
-.afx-rows { display: flex; flex-direction: column; gap: 10px; }
-.afx-item { min-width: 0; }
-.afx-row { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: center; gap: 4px 10px; cursor: pointer; padding: 6px 0; list-style: none; }
-.afx-row::-webkit-details-marker { display: none; }
-.afx-row:focus-visible, .afx-help > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.afx-item[open] .afx-row { background: var(--track-bg); }
-.afx-meta { grid-column: 2; grid-row: 1; min-width: 0; }
-.afx-row .afx-val { grid-column: 2; text-align: left; }
-.afx-row .afx-bar { grid-column: 2; }
-.afx-rank { font-family: var(--font-mono); font-size: 11px; color: var(--faint); text-align: right; font-weight: 600; }
-.afx-track { display: block; font-size: 12.5px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.afx-artist { display: block; font-size: 11px; color: var(--muted-s); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.afx-bar { position: relative; height: 5px; margin: 4px 3px; background: var(--track-bg); border-radius: var(--bar-radius); }
-.afx-bar > span { position: absolute; width: 3px; height: 9px; top: -2px; transform: translateX(-50%); border-radius: 2px; }
-.afx-val { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-2); font-variant-numeric: tabular-nums; font-weight: 600; min-width: 30px; text-align: right; }
-.afx-unusual { display: block; color: var(--warn); font-size: 10.5px; overflow-wrap: anywhere; }
-.afx-row .afx-unusual { grid-column: 2; }
+/* Audio Features */
+.afx-card::after {
+  content: ""; position: absolute; inset: 0 16px auto; height: 2px; border-radius: var(--bar-radius);
+  background: linear-gradient(90deg, var(--accent), color-mix(in oklab, var(--accent) 18%, transparent) 70%, transparent);
+  pointer-events: none;
+}
+.afx-card .card-title { white-space: normal; }
+.afx-page .reveal:focus-within { opacity: 1; transform: none; }
+.afx-hero { background: radial-gradient(ellipse at top left, color-mix(in oklab, var(--accent) 13%, transparent), transparent 65%), var(--panel); }
+.afx-count { color: var(--muted-s); font-size: 12px; white-space: nowrap; }
+.afx-count b { color: var(--accent); }
+.afx-toolbar, .afx-actions, .afx-compare-controls, .afx-chips {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+.afx-actions { margin-left: auto; }
+.afx-picker { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.afx-picker span {
+  color: var(--muted-s); font: 600 11px var(--font-mono);
+  letter-spacing: .08em; text-transform: uppercase; white-space: nowrap;
+}
+.afx-picker select, .afx-button, .afx-chip {
+  min-height: 36px; min-width: 0; max-width: 100%; padding: 6px 10px;
+  background: var(--panel-2); color: var(--text-2); font: 600 12px var(--font-body);
+  border: 1px solid var(--line); border-radius: var(--radius-sm); cursor: pointer;
+  transition: background .2s ease, border-color .2s ease, color .2s ease;
+}
+.afx-picker select { width: 100%; color-scheme: dark; }
+.afx-button[aria-pressed="true"], .afx-button[aria-expanded="true"], .afx-chip {
+  background: color-mix(in oklab, var(--accent) 13%, var(--panel)); color: var(--text);
+  border-color: color-mix(in oklab, var(--accent) 46%, var(--line));
+}
+.afx-button:hover:not(:disabled), .afx-chip:hover { border-color: var(--accent); color: var(--text); }
+.afx-button:disabled { opacity: .55; cursor: default; }
+.afx-page :is(button, summary, select, input):focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+.afx-explore {
+  padding: 12px; margin-top: 12px; border: var(--card-border);
+  border-radius: var(--radius-sm); background: var(--panel);
+}
+.afx-range-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); gap: 8px 12px; }
+.afx-range {
+  margin: 0; min-width: 0; padding: 4px 8px 0; border: var(--card-border); border-radius: var(--radius-sm);
+}
+.afx-range legend { padding: 0 5px; color: var(--text); font-size: 12px; font-weight: 600; }
+.afx-range-values { padding: 0 5px; color: var(--text-2); font-size: 11px; }
+.afx-range-track { position: relative; height: 36px; }
+.afx-range-track::before, .afx-range-track::after {
+  content: ""; position: absolute; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px;
+}
+.afx-range-track::before { left: 0; right: 0; background: var(--track-bg); }
+.afx-range-track::after { left: var(--lo); right: calc(100% - var(--hi)); background: var(--accent); }
+.afx-range-track input {
+  position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0;
+  background: none; pointer-events: none; -webkit-appearance: none; appearance: none;
+}
+.afx-range-track input::-webkit-slider-runnable-track { background: none; }
+.afx-range-track input::-moz-range-track { background: none; }
+.afx-range-track input::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--panel);
+  background: var(--accent); pointer-events: auto; cursor: grab;
+}
+.afx-range-track input::-moz-range-thumb {
+  width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--panel);
+  background: var(--accent); pointer-events: auto; cursor: grab;
+}
+.afx-range-track input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--accent); outline-offset: 2px; }
+.afx-range-track input:focus-visible::-moz-range-thumb { outline: 2px solid var(--accent); outline-offset: 2px; }
+.afx-compare-controls { margin-top: 10px; }
+.afx-compare-controls .afx-picker { flex: 1 1 185px; }
+.afx-chips { margin-top: 12px; }
+.afx-chip {
+  display: inline-flex; gap: 8px; align-items: center; text-align: left;
+  border-radius: var(--radius-pill); overflow-wrap: anywhere;
+}
+.afx-chip span { color: var(--accent); font-size: 16px; }
+.afx-cohorts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.afx-cohort { padding: 10px; border: var(--card-border); border-radius: var(--radius-sm); background: var(--panel-2); }
+.afx-cohort-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 9px; }
+.afx-cohort-name strong { display: block; color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
+.afx-symbol { width: 10px; height: 10px; margin: 0 4px; }
+.afx-symbol-circle { background: var(--accent); border-radius: 50%; }
+.afx-symbol-diamond { background: var(--accent-2); transform: rotate(45deg); }
+.afx-means { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0 0; }
+.afx-means > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px; }
+.afx-means dt { color: var(--muted-s); font-size: 11px; }
+.afx-means dd { color: var(--text-2); font-size: 12px; font-weight: 600; margin: 0; }
+.afx-plot { position: relative; margin-top: 8px; }
+.afx-scatter { width: 100%; height: 360px; }
+.afx-chart-key { text-align: center; color: var(--muted-s); font: 600 10.5px var(--font-mono); }
+.afx-brush {
+  position: absolute; z-index: 1; cursor: crosshair; touch-action: none;
+  outline: 1px dashed color-mix(in oklab, var(--accent) 60%, transparent);
+}
+.afx-brush-box { position: absolute; border: 1px solid var(--accent); background: color-mix(in oklab, var(--accent) 23%, transparent); }
 
-.afx-help { border-bottom: 1px solid var(--line); margin-bottom: 16px; padding-bottom: 12px; font-size: 12px; line-height: 1.6; color: var(--muted-s); }
-.afx-help > summary { cursor: pointer; color: var(--text-2); font-weight: 600; padding: 8px 0; }
+.afx-help { margin-top: 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted-s); }
+.afx-disclosure {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; min-height: 36px;
+  padding: 4px 0; border: 0; background: transparent; color: var(--text-2); font: inherit; font-weight: 600;
+  text-align: left; cursor: pointer;
+}
+.afx-disclosure span { color: var(--accent); font-size: 15px; }
 .afx-help-body { overflow-wrap: anywhere; }
-.afx-help ul { margin: 6px 0 12px; padding-left: 18px; }
-.afx-help li { margin-bottom: 8px; }
-.afx-example { color: var(--text-2); }
-.afx-help p, .afx-detail p { margin: 8px 0; }
-.afx-quadrant { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); max-width: 460px; }
-.afx-quadrant > div { padding: 8px; background: var(--panel); }
-.afx-quadrant .afx-quadrant-axis { grid-column: 1 / -1; color: var(--text-2); }
+.afx-glossary { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 0 0 10px; color: var(--text-2); font-weight: 600; }
+.afx-glossary small { color: var(--muted-s); font-size: 10px; }
+.afx-quadrant {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; max-width: 460px;
+  background: var(--line); border: var(--card-border); border-radius: var(--radius-sm); overflow: hidden;
+}
+.afx-quadrant > div { padding: 7px 9px; background: var(--panel); }
+.afx-quadrant .afx-quadrant-axis { grid-column: 1 / -1; background: var(--panel-2); font-weight: 600; color: var(--text-2); }
 .afx-quadrant strong, .afx-quadrant span { display: block; }
-.afx-quadrant strong { color: var(--text-2); }
-.afx-reading { font-size: 11.5px; line-height: 1.6; color: var(--muted-s); margin: 0 0 16px; }
-.afx-detail { padding: 8px 0 8px 32px; font-size: 11.5px; line-height: 1.6; color: var(--muted-s); overflow-wrap: anywhere; }
-.afx-detail-name { color: var(--text-2); }
-.afx-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
-.afx-values dt { color: var(--muted-s); }
+.afx-quadrant strong { color: var(--text-2); font-size: 12px; }
+.afx-quadrant span, .afx-help-source { font-size: 11px; }
+.afx-help-source { margin-top: 8px; }
+
+.afx-extreme-tabs { margin-bottom: 16px; max-width: 100%; }
+.afx-extreme-tabs button { min-height: 36px; }
+.afx-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.afx-col-title { font: 600 10.5px var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted-s); margin-bottom: 9px; }
+.afx-scroll { max-height: 560px; overflow-y: auto; padding: 4px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.afx-rows { display: flex; flex-direction: column; gap: 6px; }
+.afx-item { min-width: 0; }
+.afx-row {
+  display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 5px 8px;
+  min-height: 52px; list-style: none; cursor: pointer; padding: 7px 8px;
+  border-radius: var(--radius-sm); background: var(--panel-2); transition: background .2s ease;
+}
+.afx-row::-webkit-details-marker { display: none; }
+.afx-row:hover, .afx-item[open] .afx-row { background: var(--panel-hi); }
+.afx-row .album-art { grid-row: span 2; }
+.afx-meta { min-width: 0; }
+.afx-track, .afx-artist { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.afx-track { font-size: 12.5px; color: var(--text); }
+.afx-artist { font-size: 11px; color: var(--muted-s); }
+.afx-val { font: 600 11px var(--font-mono); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.afx-bar { grid-column: 2 / -1; position: relative; height: 4px; margin: 2px; background: var(--track-bg); border-radius: var(--bar-radius); }
+.afx-bar > span { position: absolute; width: 3px; height: 8px; top: -2px; transform: translateX(-50%); border-radius: 2px; }
+.afx-unusual { display: block; color: var(--warn); font-size: 10.5px; overflow-wrap: anywhere; }
+.afx-row .afx-unusual { grid-column: 2 / -1; grid-row: 3; }
+.afx-detail { padding: 4px 8px 4px 12px; font-size: 11.5px; color: var(--muted-s); overflow-wrap: anywhere; }
+.afx-detail p { margin: 8px 0; }
+.afx-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 8px 0; }
 .afx-values dd { margin: 0; color: var(--text-2); font-variant-numeric: tabular-nums; }
+
+@media (max-width: 540px) {
+  .afx-card { padding-inline: 12px; }
+  .afx-toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .afx-actions { grid-column: 1 / -1; margin-left: 0; }
+  .afx-scatter { height: 300px; }
+  .afx-cohorts { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .afx-page .reveal { opacity: 1; transform: none; }
+  .afx-page *, .afx-page *::before, .afx-page *::after { animation: none !important; transition: none !important; }
+}
 
 /* seasonal tabs (#144): each card carries the season's colour banner */
 .season-page .card { position: relative; overflow: hidden; }
