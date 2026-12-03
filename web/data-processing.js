@@ -750,3 +750,75 @@ function compassRange(values, minSpan) {
   lo = Math.max(0, lo - pad); hi = Math.min(1, hi + pad);
   return [Math.floor(lo * 100 + 1e-9) / 100, Math.ceil(hi * 100 - 1e-9) / 100];
 }
+
+
+/* The calendar span of a /api `window` string (windowParam's output) as ISO dates
+   { from, to }, or null for all time. Winter is Dec–Feb, in the year it ends, as in
+   app/metrics.py::window_predicate. */
+const SEASON_SPAN = { winter: [12, 2], spring: [3, 5], summer: [6, 8], fall: [9, 11] };
+function _monthEnd(y, m) {
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+}
+function windowSpan(win) {
+  if (!win) return null;
+  let m;
+  if ((m = /^(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})$/.exec(win))) return { from: m[1], to: m[2] };
+  if ((m = /^(\d{4})-(winter|spring|summer|fall)$/.exec(win))) {
+    const y = +m[1], [a, b] = SEASON_SPAN[m[2]];
+    return { from: `${m[2] === "winter" ? y - 1 : y}-${_pad2(a)}-01`, to: _monthEnd(y, b) };
+  }
+  if ((m = /^(\d{4})-(\d{2})$/.exec(win))) return { from: `${win}-01`, to: _monthEnd(+m[1], +m[2]) };
+  if (/^\d{4}$/.test(win)) return { from: `${win}-01-01`, to: `${win}-12-31` };
+  return null;
+}
+
+/* First and last index of the chart periods ("YYYY" or "YYYY-MM") that overlap a span,
+   or null when none do. */
+function spanIndexes(periods, span) {
+  if (!span) return null;
+  let lo = -1, hi = -1;
+  periods.forEach((p, i) => {
+    const from = p.length === 4 ? `${p}-01-01` : `${p}-01`;
+    const to = p.length === 4 ? `${p}-12-31` : _monthEnd(+p.slice(0, 4), +p.slice(5, 7));
+    if (from <= span.to && span.from <= to) { if (lo < 0) lo = i; hi = i; }
+  });
+  return lo < 0 ? null : [lo, hi];
+}
+
+/* The chapter (rows { id, start, end } in "YYYY-MM") a span ends in; failing that, the
+   last chapter before it, since a quiet stretch has no chapter of its own. */
+function chapterForSpan(chapters, span) {
+  if (!span || !chapters || !chapters.length) return null;
+  const month = span.to.slice(0, 7);
+  const inside = chapters.find((c) => c.start <= month && month <= c.end);
+  if (inside) return inside;
+  const before = chapters.filter((c) => c.start <= month);
+  return before.length ? before[before.length - 1] : null;
+}
+
+/* Every scrobble's timeframe membership counted, { timeframe id: plays }, matched to the
+   library or not. null without a cube. */
+function cubeWindowCounts(cube) {
+  if (!cube || !cube.n) return null;
+  const out = { all: cube.n };
+  for (const k of Object.keys(TF_BITS)) out[k] = 0;
+  for (let i = 0; i < cube.n; i++) {
+    const bits = cube.tf[i];
+    if (!bits) continue;
+    for (const k in TF_BITS) if (bits & TF_BITS[k]) out[k]++;
+  }
+  return out;
+}
+
+/* Where to send someone from a timeframe with too few plays for a page: the matching
+   "last" period, then wider windows (never narrower), then all time.
+   counts: { timeframe id: plays }. */
+const _TF_WIDTH = { week: 0, month: 1, season: 2, year: 3, all: 4 };
+const _TF_ORDER = ["week_this", "week_last", "month_this", "month_last", "season_this",
+  "season_last", "year_this", "year_last", "all"];
+function quietSuggestion(tf, counts, min) {
+  const width = (k) => _TF_WIDTH[k.split("_")[0]];
+  const sibling = /_this$/.test(tf) ? tf.replace(/_this$/, "_last") : null;
+  const order = [sibling, ..._TF_ORDER.filter((k) => width(k) > width(tf))];
+  return order.find((k) => k && (k === "all" || (counts[k] || 0) >= min)) || "all";
+}

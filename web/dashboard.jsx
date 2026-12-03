@@ -48,21 +48,80 @@ function pageFromHash() {
   return PAGE_IDS.includes(id) ? id : null;
 }
 
-/* Pages that can't follow the shared timeframe say why instead of showing all
-   time under a "This month" label (#59). */
-const TF_IGNORED = {
-  coverage: "Whole library",
-  seasonal: "Full history",
-  forgotten: "Full history",
+/* Pages that cover your whole history or library: no timeframe control at all, rather
+   than one that changes nothing. The choice stays set for the next page that uses it. */
+const TF_HIDDEN = new Set(["coverage", "seasonal", "forgotten", "sync"]);
+
+/* Plays a timeframe needs before a page has something honest to show; below that the page
+   gives way to QuietWindow. Pages not listed ignore the timeframe or highlight it. `raw`
+   pages count every scrobble; the rest only plays matched to a library track. */
+const QUIET = {
+  overview: { need: 10, raw: true, name: "Overview", why: "Top artists, tracks and the shape of your day need a handful of plays." },
+  mainstream: { need: 25, name: "Mainstream", why: "A score from a few plays would swing on a single song." },
+  map: { need: 5, raw: true, name: "Listening Map", why: "The calendar and the hour grid need some plays to light up." },
+  albums: { need: 5, name: "Albums", why: "Albums are ranked by their plays in the timeframe." },
+  discover: { need: 10, raw: true, name: "Discover", why: "Suggestions are seeded from what you played in the timeframe." },
+  explorer: { need: 1, name: "Tracks", why: "Tracks are listed by their plays in the timeframe." },
+  genres: { need: 25, name: "Genre & Moods", why: "Mood and genre shares from a few plays would swing on a single song." },
+  audio: { need: 25, name: "Audio Features", why: "Energy, mood and tempo averages need enough plays to settle." },
+  constellation: { need: 40, name: "Tag Constellation", why: "Tags only connect once enough tracks share them." },
 };
 
+const _tfLabel = (tf) => (TIMEFRAMES.find((t) => t[0] === tf) || TIMEFRAMES[0])[1];
+const _day = (iso, withYear) => new Date(iso + "T00:00:00Z").toLocaleDateString(undefined,
+  { month: "short", day: "numeric", timeZone: "UTC", ...(withYear ? { year: "numeric" } : {}) });
+
+/* Stands in for a page when the timeframe holds too few plays: says how many there are,
+   why the page needs more, and offers the nearest timeframe that has enough. */
+function QuietWindow({ page, timeframe, counts, onPick, onSync }) {
+  const { need, name, why } = QUIET[page];
+  const plays = counts[timeframe] || 0;
+  const label = _tfLabel(timeframe).toLowerCase();
+  const span = windowSpan(windowParam(timeframe));
+  const alt = quietSuggestion(timeframe, counts, need);
+  const current = /_this$/.test(timeframe);
+  const title = plays === 0
+    ? `Nothing played ${label}${current ? " yet" : ""}`
+    : `Only ${plays.toLocaleString()} play${plays === 1 ? "" : "s"} ${label}${current ? " so far" : ""}`;
+  return (
+    <section className="block quiet" key={page + timeframe}>
+      <div className="card quiet-card">
+        <div className="quiet-ring" style={{ "--pct": Math.min(100, (plays / need) * 100) }} aria-hidden="true">
+          <svg viewBox="0 0 120 120">
+            <circle cx="60" cy="60" r="52" className="quiet-track" />
+            {plays > 0 && <circle cx="60" cy="60" r="52" className="quiet-arc" pathLength="100" />}
+          </svg>
+          <div className="quiet-num"><b className="num">{plays.toLocaleString()}</b><span>of {need} plays</span></div>
+        </div>
+        <div className="quiet-body">
+          <span className="quiet-kicker">{_tfLabel(timeframe)}{span ? <> · {_day(span.from)} – {_day(span.to, true)}</> : null}</span>
+          <h2 className="quiet-title">{title}</h2>
+          <p className="quiet-copy">{name} needs about {need} play{need === 1 ? "" : "s"} to say something real. {why}</p>
+          <div className="quiet-actions">
+            <button className="btn quiet-go" onClick={() => onPick(alt)}>
+              Show {_tfLabel(alt).toLowerCase()}
+              {alt !== "all" && <span className="quiet-n num">{(counts[alt] || 0).toLocaleString()} plays</span>}
+            </button>
+            {alt !== "all" && <button className="btn" onClick={() => onPick("all")}>All time</button>}
+          </div>
+          {span && ANCHOR.dataEnd && ANCHOR.dataEnd < span.to && (
+            <p className="quiet-foot">
+              Last scrobble {_day(ANCHOR.dataEnd, true)} ·{" "}
+              <button className="quiet-link" onClick={onSync}>Open Scrobble Sync</button>
+            </p>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 /* One timeframe for every page (#59): set it anywhere and it follows you until
-   you change it. Desktop gets the chip row on each page. A phone keeps the row
-   on Overview and elsewhere gets a floating chip that opens it as a sheet. */
+   you change it. Desktop gets the chip row on each page that uses it. A phone keeps
+   the row on Overview and elsewhere gets a floating chip that opens it as a sheet. */
 function TimeframeSlicer({ timeframe, onChange, page }) {
   const [open, setOpen] = useState(false);
   const label = (TIMEFRAMES.find((t) => t[0] === timeframe) || TIMEFRAMES[0])[1];
-  const ignored = TF_IGNORED[page];
   useEffect(() => {
     if (!open) return;
     const onKey = (e) => { if (e.key === "Escape") setOpen(false); };
@@ -78,12 +137,12 @@ function TimeframeSlicer({ timeframe, onChange, page }) {
   );
   const note = (
     <span className="slicer-note">
-      {ignored
-        ? ignored
-        : timeframe === "all"
-          ? "All recorded scrobbles"
+      {timeframe === "all"
+        ? (page === "trajectory" ? "Your full history" : "All recorded scrobbles")
+        : page === "trajectory"
+          ? <><b>{label}</b>{ANCHOR.stale ? <> ({anchorPeriodKey(timeframe)})</> : null} highlighted on your full history</>
           : <>Plays in <b>{label.toLowerCase()}</b>{ANCHOR.stale ? <> ({anchorPeriodKey(timeframe)})</> : null}</>}
-      {!ignored && ANCHOR.stale && ANCHOR.dataEnd ? <> · data through <b>{ANCHOR.dataEnd}</b></> : null}
+      {ANCHOR.stale && ANCHOR.dataEnd ? <> · data through <b>{ANCHOR.dataEnd}</b></> : null}
     </span>
   );
   return (
@@ -94,7 +153,7 @@ function TimeframeSlicer({ timeframe, onChange, page }) {
         {note}
       </div>
       {page !== "overview" && (
-        <button className={"tf-chip" + (ignored ? " ignored" : "")} onClick={() => setOpen(true)} aria-haspopup="dialog">
+        <button className="tf-chip" onClick={() => setOpen(true)} aria-haspopup="dialog">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
           {label} <span aria-hidden="true">▾</span>
         </button>
@@ -447,6 +506,22 @@ function App() {
   const playOf = useCallback((t) => playInWindow(t, timeframe), [timeframe]);
   const isInWindow = useCallback((t) => timeframe === "all" || playOf(t) > 0, [timeframe, playOf]);
   const win = windowParam(timeframe);
+  const matchedPlays = useMemo(() => Object.fromEntries(TIMEFRAMES.map(([id]) =>
+    [id, tracks.reduce((sum, t) => sum + playInWindow(t, id), 0)])), [tracks]);
+  const rawPlays = useMemo(() => cubeWindowCounts(cube), [cube]);
+  const tfPlays = (QUIET[page] && QUIET[page].raw && rawPlays) || matchedPlays;
+  // Only the live server library's counts are trusted: before it loads they all read 0, and a
+  // dropped file's counts say nothing about what the server-backed pages would fetch.
+  const quiet = isLiveLibrary && timeframe !== "all" && !!QUIET[page] && tfPlays[timeframe] < QUIET[page].need;
+  const on = (id) => page === id && !quiet;
+  // The card's buttons vanish with it, so focus moves to the timeframe now chosen.
+  const pickQuiet = (tf) => {
+    setTimeframe(tf);
+    requestAnimationFrame(() => {
+      const el = document.querySelector('.slicer-full .seg button[aria-pressed="true"]');
+      (el && el.offsetParent ? el : document.querySelector(".tf-chip"))?.focus();
+    });
+  };
 
   /* Computed from the WHOLE library, so colors survive filtering and selection. */
   const genreColorMap = useMemo(() => {
@@ -528,7 +603,8 @@ function App() {
       if (t.moods && t.moods.length && p > 0) taggedPlays += p;
       if (t.moods && t.moods.length) withMood++;
       addMass(genreCount, t.genres, p);
-      addMass(tagCount, [...(t.tags || []), ...(t.styles || [])], p);
+      // Only Coverage shows tags, and it describes the library: all-time plays, not the window's.
+      addMass(tagCount, [...(t.tags || []), ...(t.styles || [])], t.play || 0);
       if (t.tags.length) { cov.tags++; const tier = t.tagTier || "track"; cov.tagTiers[tier] = (cov.tagTiers[tier] || 0) + 1; }
       if (t.mbid) cov.mbid++;
       if (t.styles.length) cov.styles++;
@@ -752,10 +828,11 @@ function App() {
               Charts couldn't load: the ECharts script failed to download. Check the connection and reload the page.
             </div>
           )}
-          {page !== "sync" && <TimeframeSlicer timeframe={timeframe} onChange={setTimeframe} page={page} />}
+          {!TF_HIDDEN.has(page) && <TimeframeSlicer timeframe={timeframe} onChange={setTimeframe} page={page} />}
+          {quiet && <QuietWindow page={page} timeframe={timeframe} counts={tfPlays} onPick={pickQuiet} onSync={() => goPage("sync")} />}
 
         {/* ── PAGE: Overview ──────────────────────────────────────── */}
-        <div style={{ display: page === "overview" ? "" : "none" }}>
+        <div style={{ display: on("overview") ? "" : "none" }}>
 
           <div className="kpis">
             <Kpi label="Tracks" val={nf(filtered.length)} sub={filtered.length !== tracks.length ? <>of <b>{nf(tracks.length)}</b> total</> : "unique in library"} />
@@ -810,28 +887,28 @@ function App() {
 
         {/* ── PAGE: Trajectory (overall timeline + per-artist) ────── */}
         <div style={{ display: page === "trajectory" ? "" : "none" }}>
-          {TrajectoryPage && <TrajectoryPage active={page === "trajectory"} refreshVersion={refreshVersion} win={win} />}
+          {TrajectoryPage && <TrajectoryPage active={page === "trajectory"} refreshVersion={refreshVersion} win={win} winLabel={_tfLabel(timeframe)} />}
         </div>
 
         {/* ── PAGE: Listening Map ─────────────────────────────────── */}
-        <div style={{ display: page === "map" ? "" : "none" }}>
-          {ListeningMap && <ListeningMap active={page === "map"} refreshVersion={refreshVersion} knownYears={knownYears} win={win} />}
+        <div style={{ display: on("map") ? "" : "none" }}>
+          {ListeningMap && <ListeningMap active={on("map")} refreshVersion={refreshVersion} knownYears={knownYears} win={win} />}
         </div>
 
         {/* ── PAGE: Audio Features ────────────────────────────────── */}
-        <div style={{ display: page === "audio" ? "" : "none" }}>
-          {AudioFeaturesChart && <AudioFeaturesChart active={page === "audio"} refreshVersion={refreshVersion} win={win} />}
+        <div style={{ display: on("audio") ? "" : "none" }}>
+          {AudioFeaturesChart && <AudioFeaturesChart active={on("audio")} refreshVersion={refreshVersion} win={win} />}
           <AudioFeatureExtremes tracks={tracks} isInWindow={isInWindow} />
         </div>
 
         {/* ── PAGE: Albums ────────────────────────────────────────── */}
-        <div style={{ display: page === "albums" ? "" : "none" }}>
-          {AlbumsPage && <AlbumsPage active={page === "albums"} tracks={tracks} playOf={playOf} win={win} live={isLiveLibrary} refreshVersion={refreshVersion} onOpen={setDetail} />}
+        <div style={{ display: on("albums") ? "" : "none" }}>
+          {AlbumsPage && <AlbumsPage active={on("albums")} tracks={tracks} playOf={playOf} win={win} live={isLiveLibrary} refreshVersion={refreshVersion} onOpen={setDetail} />}
         </div>
 
         {/* ── PAGE: Discover ──────────────────────────────────────── */}
-        <div style={{ display: page === "discover" ? "" : "none" }}>
-          {DiscoverPage && <DiscoverPage active={page === "discover"} win={win} refreshVersion={refreshVersion} />}
+        <div style={{ display: on("discover") ? "" : "none" }}>
+          {DiscoverPage && <DiscoverPage active={on("discover")} win={win} refreshVersion={refreshVersion} />}
         </div>
 
         {/* ── PAGE: Seasonal Favorites ────────────────────────────── */}
@@ -844,8 +921,8 @@ function App() {
         </div>
 
         {/* ── PAGE: Mainstream ─────────────────────────────────────── */}
-        <div style={{ display: page === "mainstream" ? "" : "none" }}>
-          {MainstreamPage && <MainstreamPage active={page === "mainstream"} refreshVersion={refreshVersion} win={win} onOpen={setDetail} />}
+        <div style={{ display: on("mainstream") ? "" : "none" }}>
+          {MainstreamPage && <MainstreamPage active={on("mainstream")} refreshVersion={refreshVersion} win={win} onOpen={setDetail} />}
         </div>
 
         {/* ── PAGE: Forgotten Favorites ───────────────────────────── */}
@@ -854,12 +931,12 @@ function App() {
         </div>
 
         {/* ── PAGE: Tag Constellation ─────────────────────────────── */}
-        <div style={{ display: page === "constellation" ? "" : "none" }}>
-          {TagConstellation && <TagConstellation active={page === "constellation"} refreshVersion={refreshVersion} win={win} />}
+        <div style={{ display: on("constellation") ? "" : "none" }}>
+          {TagConstellation && <TagConstellation active={on("constellation")} refreshVersion={refreshVersion} win={win} />}
         </div>
 
         {/* ── PAGE: Genre & Moods ─────────────────────────────────── */}
-        <div style={{ display: page === "genres" ? "" : "none" }}>
+        <div style={{ display: on("genres") ? "" : "none" }}>
           <section className="block">
             <div className="grid g-2">
               <div className="card">
@@ -894,7 +971,7 @@ function App() {
         </div>
 
         {/* ── PAGE: Track Explorer ────────────────────────────────── */}
-        <div style={{ display: page === "explorer" ? "" : "none" }}>
+        <div style={{ display: on("explorer") ? "" : "none" }}>
           <FilterBar filters={filters} onRemove={removeFilter} onClear={clearFilters} sort={sort} onSort={setSort} onToggle={setFilter} onRange={setFilterValue} decades={explorerRanges.decades} years={explorerRanges.years} curYear={ANCHOR.curYear} />
           <section className="block">
             <div className="card">
