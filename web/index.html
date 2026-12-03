@@ -15,7 +15,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   </noscript>
 
-  <link rel="stylesheet" href="themes.css?v=cf743d42e9" />
+  <link rel="stylesheet" href="themes.css?v=eb7a84a3ac" />
 
   <template id="__bundler_thumbnail">
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
@@ -97,7 +97,7 @@
   <!-- shared pure data transforms (no JSX). Must load before motion.js, ambient.js
        and app.bundle.js, which use its globals; web/data-worker.js importScripts
        the same file off the main thread. -->
-  <script defer src="data-processing.js?v=160359c511"></script>
+  <script defer src="data-processing.js?v=da14b0c561"></script>
 
   <!-- motion layer: the shared pointer loop (card spotlight + magnetic
        controls), the FLIP helpers the ranked lists use to re-rank, and the
@@ -112,7 +112,7 @@
 
   <!-- app: pre-compiled from the *.jsx sources by scripts/build_frontend.mjs.
        Run `npm run build` (or `npm run dev` to rebuild on save) after editing any .jsx. -->
-  <script defer src="app.bundle.js?v=0940408bf6"></script>
+  <script defer src="app.bundle.js?v=d3403892d5"></script>
 
   <!-- ECharts is loaded lazily by the app (prefetched on idle, or on first chart-view
        open) via ensureECharts() — see web/echarts-charts.jsx. Not loaded up front. -->

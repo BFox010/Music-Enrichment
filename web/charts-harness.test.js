@@ -488,6 +488,33 @@ test("Seasonal shows optional albums with artwork and opens album history", asyn
   }
 });
 
+test("Seasonal tells the mood story: headline, only-here cards and a staples streak grid", async () => {
+  const realm = makeRealm();
+  const { ctx } = realm;
+  ctx.location.hash = "#seasonal/winter";
+  const data = {
+    ...SEASON_API,
+    mood_profile: [{ mood: "Dark", share: 0.12, rest_share: 0.08 }, { mood: "Happy", share: 0.05, rest_share: 0.07 }],
+    vibe: { energy: 0.65, valence: 0.42, rest_energy: 0.7, rest_valence: 0.48 },
+    compass: { winter: { energy: 0.65, valence: 0.42, plays: 20 } },
+    only_here: [{ name: "Clipse", plays: 10, season_share: 1, top_track: { track: "Birds", plays: 6 }, artwork_url: null }],
+    season_years: [2024, 2025, 2026],
+    staples: [{ id: "s", track: "Alright", artist: "K", plays: 9, years: [2024, 2026], by_year: { 2024: 4, 2026: 5 } }],
+  };
+  ctx.fetch = async () => ({ ok: true, json: async () => data });
+  const renderer = await mount(realm, "SeasonalPage", { onOpen: () => {} });
+  try {
+    const text = (cls) => renderer.root.findAllByProps({ className: cls }).map((n) => n.children.join(""));
+    assert.deepEqual(text("season-headline"), ["Winter runs Dark"]);
+    assert.deepEqual(text("season-vibe"), ["Darker and softer than the rest of your year."]);
+    assert.deepEqual(text("only-name"), ["Clipse"]);
+    const cells = renderer.root.findAll((n) => typeof n.props.className === "string" && n.props.className.startsWith("streak-cell"));
+    assert.deepEqual(cells.map((n) => n.props.className), ["streak-cell on", "streak-cell", "streak-cell on"]);
+  } finally {
+    await TestRenderer.act(async () => renderer.unmount());
+  }
+});
+
 test("Mainstream renders listener bands, rankings, and a yearly score", async () => {
   const realm = makeRealm();
   const { ctx, rec } = realm;

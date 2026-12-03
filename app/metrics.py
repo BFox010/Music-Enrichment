@@ -1105,6 +1105,7 @@ def seasonal(season: str) -> dict[str, Any]:
     year_counts: Counter = Counter()
     year_artists = defaultdict(Counter)
     track_years = defaultdict(set)
+    track_by_year = defaultdict(Counter)
     tracks = {}
     first = {}
     selected = {name: Counter() for name in ("genres", "moods", "artists")}
@@ -1112,10 +1113,22 @@ def seasonal(season: str) -> dict[str, Any]:
     season_artists: set[str] = set()
     album_plays: Counter = Counter()
     albums_seen: dict[str, dict] = {}
+    covers = _album_covers(snap)
+    mood_mass = {True: Counter(), False: Counter()}
+    tagged_plays: Counter = Counter()
+    feature_sums = defaultdict(Counter)
+    feature_counts = defaultdict(Counter)
+    compass_plays: Counter = Counter()
+    artist_totals: Counter = Counter()
+    artist_plays: Counter = Counter()
+    artist_names = {}
+    artist_tracks = defaultdict(Counter)
+    artist_track_rows = {}
     for s in snap.scrobbles:
         month = s.get("month")
         name = SEASON_BY_MONTH.get(month)
         in_season = name == season
+        compass_plays[name] += 1
         stamp = s.get("scrobbled_at") or ""
         # Hours and days use the stored UTC buckets until #115.
         hour, weekday = s.get("hour"), s.get("day_of_week")
@@ -1137,13 +1150,36 @@ def seasonal(season: str) -> dict[str, Any]:
             if year is not None:
                 year_counts[year] += 1
         track = _lookup(index, s)
-        if in_season:
-            # Matched plays use the track's artist (aliases resolved); unmatched ones still count.
-            who = ((track or {}).get("artist") or s.get("artist") or "").strip().lower()
-            if who:
+        display_artist = ((track or {}).get("artist") or s.get("artist") or "").strip()
+        who = display_artist.lower()
+        if who:
+            artist_totals[who] += 1
+            if track is not None:
+                artist_names[who] = display_artist
+            else:
+                artist_names.setdefault(who, display_artist)
+            if in_season:
                 season_artists.add(who)
+                artist_plays[who] += 1
+                artist_track_key = _name_key(track if track is not None else s)
+                artist_tracks[who][artist_track_key] += 1
+                artist_track_rows[artist_track_key] = track if track is not None else s
         if track is None:
             continue
+        moods = set(tag for tag in (track.get("mood_tags") or []) if tag)
+        if moods:
+            tagged_plays[in_season] += 1
+            for mood in moods:
+                mood_mass[in_season][mood] += 1.0 / len(moods)
+        features = track.get("audio_features") or {}
+        for feature in ("energy", "valence"):
+            value = features.get(feature)
+            if value is not None:
+                feature_sums[name][feature] += value
+                feature_counts[name][feature] += 1
+                if not in_season:
+                    feature_sums["rest"][feature] += value
+                    feature_counts["rest"][feature] += 1
         key = _name_key(track)
         tracks[key] = track
         if stamp and (key not in first or stamp < first[key][0]):
@@ -1169,6 +1205,7 @@ def seasonal(season: str) -> dict[str, Any]:
                                                   "artist": track["artist"].strip()})["rows"].append(track)
             if year is not None:
                 track_years[key].add(year)
+                track_by_year[key][year] += 1
                 if artist:
                     year_artists[year][artist] += 1
 
@@ -1192,6 +1229,34 @@ def seasonal(season: str) -> dict[str, Any]:
         track = tracks[key]
         return {"id": track.get("canonical_track_id"), "track": track.get("track") or "",
                 "artist": track.get("artist") or "", "plays": counts[key]}
+
+    def artwork(track):
+        return track.get("artwork_url") or covers.get(_album_id(track))
+
+    def feature_mean(side, feature):
+        n = feature_counts[side][feature]
+        return round(feature_sums[side][feature] / n, 3) if n >= 20 else None
+
+    mood_profile = [
+        {"mood": mood,
+         "share": round(mood_mass[True][mood] / tagged_plays[True], 4) if tagged_plays[True] else 0.0,
+         "rest_share": round(mood_mass[False][mood] / tagged_plays[False], 4) if tagged_plays[False] else 0.0}
+        for mood in mood_mass[True].keys() | mood_mass[False].keys()
+    ]
+    mood_profile.sort(key=lambda row: (-row["share"], row["mood"]))
+    only_here = []
+    candidates = [who for who, plays in artist_plays.items()
+                  if plays >= 8 and plays / artist_totals[who] >= 0.7]
+    candidates.sort(key=lambda who: (-artist_plays[who], artist_names[who]))
+    for who in candidates[:8]:
+        top_key = min(artist_tracks[who], key=lambda key: (-artist_tracks[who][key], key))
+        top_track = artist_track_rows[top_key]
+        only_here.append({
+            "name": artist_names[who], "plays": artist_plays[who],
+            "season_share": round(artist_plays[who] / artist_totals[who], 3),
+            "top_track": {"track": top_track.get("track") or "", "plays": artist_tracks[who][top_key]},
+            "artwork_url": artwork(top_track),
+        })
 
     ranked = sorted(counts, key=lambda key: (-counts[key], key))
     top_albums = [
@@ -1219,9 +1284,19 @@ def seasonal(season: str) -> dict[str, Any]:
         "discoveries": sum(name == season for _, name in first.values()),
         "years": years, "hours": hours, "baseline_hours": [n * scale for n in baseline_hours],
         "dow": dow, "baseline_dow": [n * scale for n in baseline_dow],
-        "defining": defining, "top_tracks": [track_row(key) for key in ranked[:20]],
+        "defining": defining,
+        "top_tracks": [dict(track_row(key), artwork_url=artwork(tracks[key])) for key in ranked[:20]],
         "top_albums": top_albums,
-        "staples": [dict(track_row(key), years=sorted(track_years[key])) for key in staples[:12]],
+        "staples": [dict(track_row(key), years=sorted(track_years[key]),
+                         by_year=dict(sorted(track_by_year[key].items()))) for key in staples[:12]],
+        "season_years": sorted(year_counts),
+        "mood_profile": mood_profile,
+        "vibe": {"energy": feature_mean(season, "energy"), "valence": feature_mean(season, "valence"),
+                 "rest_energy": feature_mean("rest", "energy"), "rest_valence": feature_mean("rest", "valence")},
+        "compass": {name: {"energy": feature_mean(name, "energy"),
+                           "valence": feature_mean(name, "valence"), "plays": compass_plays[name]}
+                    for name in ("winter", "spring", "summer", "fall")},
+        "only_here": only_here,
     }
 
 
