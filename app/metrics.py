@@ -1085,7 +1085,7 @@ class InvalidDay(ValueError):
     """The requested date must be a calendar day in YYYY-MM-DD format."""
 
 
-def day_plays(date: str, tz: Optional[str] = None) -> dict:
+def day_plays(date: str, tz: Optional[str] = None, window: Optional[str] = None) -> dict:
     try:
         target = calendar_date.fromisoformat(date)
     except ValueError as exc:
@@ -1094,8 +1094,11 @@ def day_plays(date: str, tz: Optional[str] = None) -> dict:
         raise InvalidDay("expected a date in YYYY-MM-DD format")
     snap = get_snapshot()
     zone, index, covers = _zone(tz), _track_index(snap), _album_covers(snap)
+    matches = window_predicate(window)
     rows = []
     for s in snap.scrobbles:
+        if not matches(s):
+            continue
         local = _local_time(s, zone)
         if local.date() == target:
             detail = _play_detail(s, index, covers)
@@ -1104,7 +1107,8 @@ def day_plays(date: str, tz: Optional[str] = None) -> dict:
     return {"date": date, "plays": [row for _, row in rows]}
 
 
-def _streaks(dates):
+def _streaks(dates, today):
+    """Longest run of consecutive days, and the run still going: ending today or yesterday."""
     longest = current = previous = None
     for day in dates:
         if previous is None or (day - previous).days != 1:
@@ -1114,6 +1118,8 @@ def _streaks(dates):
             longest = {"days": length, "start": start.isoformat(), "end": day.isoformat()}
         current = {"days": length, "through": day.isoformat()}
         previous = day
+    if current and (today - calendar_date.fromisoformat(current["through"])).days > 1:
+        current = None
     return {"longest": longest, "current": current}
 
 
@@ -1126,9 +1132,13 @@ def _routine(year_hours):
         angles = [(h + 0.5) * math.tau / 24 for h in range(24)]
         sine = sum(n * math.sin(a) for n, a in zip(hours, angles))
         cosine = sum(n * math.cos(a) for n, a in zip(hours, angles))
-        mean_hour = math.atan2(sine, cosine) * 24 / math.tau
+        # Plays spread evenly round the clock have no usual hour: atan2 would return noise.
+        if math.hypot(sine, cosine) < 0.1 * total:
+            mean_hour = None
+        else:
+            mean_hour = round((math.atan2(sine, cosine) * 24 / math.tau) % 24, 1) % 24
         rows.append({"year": year, "plays": total, "peak_hour": hours.index(max(hours)),
-                     "mean_hour": round(mean_hour % 24, 1) % 24,
+                     "mean_hour": mean_hour,
                      "night_share": round(sum(hours[:6]) / total, 3)})
     return rows
 
@@ -1141,7 +1151,7 @@ def _sessions(plays, index, covers):
     first = 0
     best_minutes = 0
     for last, play in enumerate(plays):
-        if last + 1 < len(plays) and plays[last + 1].instant - play.instant <= 30 * 60:
+        if last + 1 < len(plays) and plays[last + 1].instant - play.instant <= SESSION_GAP:
             continue
         minutes = (play.instant - plays[first].instant) / 60 + 3
         if minutes > best_minutes:
@@ -1178,23 +1188,31 @@ def _busiest_day(day, plays, index, covers):
             "top_track": details[tracks.most_common(1)[0][0]]}
 
 
-# A track played this many times in a row is a loop left running, not listening.
+# A track played this many times in a row, with no gap over SESSION_GAP, is a loop left running.
 LOOP_RUN = 5
+SESSION_GAP = 30 * 60  # seconds
 
 
-def _loop_plays(plays) -> set[int]:
-    """Indexes of plays that repeat the track before them inside a run of LOOP_RUN or more.
+def _loop_scrobbles(scrobbles) -> set[int]:
+    """id() of every repeat inside a loop run, over the whole history so a window can't split a run.
 
     The run's first play stays: it was chosen; the repeats weren't.
     """
-    def key(p):
-        return ((p.scrobble.get("artist") or "").lower(), (p.scrobble.get("track") or "").lower())
+    timed = []
+    for s in scrobbles:
+        stamp = s.get("scrobbled_at")
+        if stamp:
+            t = datetime.fromisoformat(stamp)
+            t = t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+            timed.append((t.timestamp(), (s.get("artist") or "").lower(), (s.get("track") or "").lower(), s))
+    timed.sort(key=lambda row: row[0])
     loops, start = set(), 0
-    for i in range(1, len(plays) + 1):
-        if i < len(plays) and key(plays[i]) == key(plays[start]):
+    for i in range(1, len(timed) + 1):
+        if (i < len(timed) and timed[i][1:3] == timed[start][1:3]
+                and timed[i][0] - timed[i - 1][0] <= SESSION_GAP):
             continue
         if i - start >= LOOP_RUN:
-            loops.update(range(start + 1, i))
+            loops.update(id(row[3]) for row in timed[start + 1:i])
         start = i
     return loops
 
@@ -1219,8 +1237,8 @@ def listening_story(window: Optional[str] = None, tz: Optional[str] = None) -> d
     plays.sort(key=lambda p: p.instant)
     dates = sorted(days)
     # Records (streaks, busiest day, sessions) skip loops; the totals and charts above count them.
-    loops = _loop_plays(plays)
-    kept = [p for i, p in enumerate(plays) if i not in loops]
+    loops = _loop_scrobbles(snap.scrobbles)
+    kept = [p for p in plays if id(p.scrobble) not in loops]
     record_days = defaultdict(list)
     for p in kept:
         record_days[p.local.date()].append(p.scrobble)
@@ -1234,8 +1252,8 @@ def listening_story(window: Optional[str] = None, tz: Optional[str] = None) -> d
         "last_date": dates[-1].isoformat() if dates else None,
         "hours": hours, "dayparts": {part: sum(hours[i:i + 6]) for part, i in zip(parts, range(0, 24, 6))},
         "weekend_share": round(weekends / len(plays), 3) if plays else 0.0,
-        "loop_plays": len(loops),
-        "streaks": _streaks(record_dates),
+        "loop_plays": len(plays) - len(kept),
+        "streaks": _streaks(record_dates, datetime.now(zone).date()),
         "busiest_day": _busiest_day(busiest, record_days[busiest], index, covers) if busiest else None,
         "routine": _routine(year_hours), "sessions": _sessions(kept, index, covers),
     }
@@ -1324,18 +1342,19 @@ def seasonal(season: str, tz: Optional[str] = None) -> dict[str, Any]:
     artist_track_rows = {}
     zone = _zone(tz)
     for s in snap.scrobbles:
-        month = s.get("month")
-        name = SEASON_BY_MONTH.get(month)
-        in_season = name == season
-        compass_plays[name] += 1
         stamp = s.get("scrobbled_at") or ""
         if tz and stamp:
             local = _local_time(s, zone)
-            hour, weekday = local.hour, local.weekday()
+            month, play_year, hour, weekday = local.month, local.year, local.hour, local.weekday()
+            day_key = local.date().isoformat()
         else:
-            hour, weekday = s.get("hour"), s.get("day_of_week")
+            month, play_year = s.get("month"), s.get("year")
+            hour, weekday, day_key = s.get("hour"), s.get("day_of_week"), stamp[:10]
+        name = SEASON_BY_MONTH.get(month)
+        in_season = name == season
+        compass_plays[name] += 1
         if stamp:
-            baseline_days.add(stamp[:10])
+            baseline_days.add(day_key)
         if hour is not None and 0 <= hour < 24:
             baseline_hours[hour] += 1
         if weekday is not None and 0 <= weekday < 7:
@@ -1343,12 +1362,12 @@ def seasonal(season: str, tz: Optional[str] = None) -> dict[str, Any]:
         if in_season:
             total += 1
             if stamp:
-                days.add(stamp[:10])
+                days.add(day_key)
             if hour is not None and 0 <= hour < 24:
                 hours[hour] += 1
             if weekday is not None and 0 <= weekday < 7:
                 dow[weekday] += 1
-            year = _season_year(s.get("year"), month)
+            year = _season_year(play_year, month)
             if year is not None:
                 year_counts[year] += 1
         track = _lookup(index, s)

@@ -820,11 +820,11 @@ function MapHero({ story, onDay }) {
       <div className="sstats">
         <SeasonStat value={story.days_active || 0} label="days with music" note={story.first_date ? `since ${_dayLabel(story.first_date)}` : null} />
         <SeasonStat value={longest ? longest.days : 0} label="longest streak" note={longest ? `${_dayLabel(longest.start, { year: undefined })} – ${_dayLabel(longest.end)}` : "days in a row"} />
-        <SeasonStat value={current ? current.days : 0} label="current streak" note={current ? `through ${_dayLabel(current.through)}` : "days in a row"} />
+        <SeasonStat value={current ? current.days : 0} label="current streak" note={current ? `through ${_dayLabel(current.through)}` : story.last_date ? `last played ${_dayLabel(story.last_date)}` : "days in a row"} />
         {busy ? (
           <button className="sstat map-busy" onClick={() => onDay(busy.date)}>
             <span className="sstat-val num">{busy.plays.toLocaleString()}</span>
-            <span className="sstat-label">busiest day</span>
+            <span className="sstat-label" title="Repeats of one track played 5+ times in a row are left out">busiest day</span>
             <span className="sstat-note">{_dayLabel(busy.date)}{busy.top_artist ? ` · mostly ${busy.top_artist}` : ""}</span>
           </button>
         ) : <SeasonStat value={0} label="busiest day" />}
@@ -834,20 +834,22 @@ function MapHero({ story, onDay }) {
 }
 
 /* One day's plays in order, opened from the calendar or the busiest-day record. */
-function DayPanel({ date, onClose }) {
+function DayPanel({ date, win, refreshVersion, onClose }) {
   const [res, setRes] = useState(null);
+  const panelRef = useRef(null);
+  useEffect(() => { panelRef.current && panelRef.current.focus({ preventScroll: true }); }, [date]);
   useEffect(() => {
     let stale = false;
     setRes(null);
-    fetch(withQuery("/api/day", `date=${date}`, tzQ()))
+    fetch(withQuery("/api/day", `date=${date}`, winQ(win), tzQ()))
       .then((r) => (r.ok ? r.json() : Promise.reject(r.statusText)))
       .then((d) => { if (!stale) setRes(d); })
       .catch(() => { if (!stale) setRes({ plays: [], error: true }); });
     return () => { stale = true; };
-  }, [date]);
+  }, [date, win, refreshVersion]);
   const plays = (res && res.plays) || [];
   return (
-    <div className="day-panel" key={date}>
+    <div className="day-panel" key={date} ref={panelRef} tabIndex={-1}>
       <div className="day-panel-head">
         <div>
           <span className="season-kicker">{_dayLabel(date, { weekday: "long" })}</span>
@@ -869,10 +871,9 @@ function DayPanel({ date, onClose }) {
   );
 }
 
-/* The usual listening hour per year. The axis runs 6am → 6am so late nights stay next to
-   evenings instead of wrapping to the bottom. */
-const ROUTINE_FROM = 6;
-const _routineY = (h) => ((h - ROUTINE_FROM + 24) % 24) + ROUTINE_FROM;
+/* The usual listening hour per year, each point placed the short way round the clock from the
+   one before so a move across midnight reads as an hour, not a day. Years without a usual
+   hour (mean_hour null) leave a gap. */
 function RoutineChart({ routine, active }) {
   const ref = useRef(null);
   const chart = useEChart(ref);
@@ -881,23 +882,27 @@ function RoutineChart({ routine, active }) {
     if (!routine.length) { chart.current.clear(); return; }
     const c = themeVars();
     const maxPlays = Math.max(...routine.map((r) => r.plays));
+    const ys = unwrapHours(routine.map((r) => r.mean_hour));
+    const peaks = routine.map((r, i) => (ys[i] == null ? null : ys[i] + hourShift(r.mean_hour, r.peak_hour)));
+    const all = [...ys, ...peaks].filter((v) => v != null);
+    const lo = Math.floor(Math.min(...all) / 6) * 6, hi = Math.max(lo + 12, Math.ceil(Math.max(...all) / 6) * 6);
     chart.current.resize();
     chart.current.setOption({
       backgroundColor: "transparent", animation: !prefersReducedMotion(),
       tooltip: { trigger: "item", backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text },
-        formatter: (p) => { const r = routine[p.dataIndex]; return r ? `<b>${r.year}</b><br/>usually around ${hourLabel(r.mean_hour)}<br/>busiest hour ${hourLabel(r.peak_hour)}<br/>${Math.round(r.night_share * 100)}% after midnight<br/>${r.plays.toLocaleString()} plays` : ""; } },
+        formatter: (p) => { const r = routine[p.dataIndex]; return r ? `<b>${r.year}</b><br/>${r.mean_hour == null ? "no usual hour" : "usually around " + hourLabel(r.mean_hour)}<br/>busiest hour ${hourLabel(r.peak_hour)}<br/>${Math.round(r.night_share * 100)}% after midnight<br/>${r.plays.toLocaleString()} plays` : ""; } },
       grid: { top: 18, bottom: 30, left: 56, right: 18 },
       xAxis: { type: "category", data: routine.map((r) => String(r.year)), axisLine: { lineStyle: { color: c.line } }, axisTick: { show: false }, axisLabel: { color: c.muted } },
-      yAxis: { type: "value", min: ROUTINE_FROM, max: ROUTINE_FROM + 24, interval: 6, inverse: true,
+      yAxis: { type: "value", min: lo, max: hi, interval: 6, inverse: true,
         axisLabel: { color: c.muted, formatter: (v) => hourLabel(v) }, splitLine: { lineStyle: { color: c.line, type: "dashed" } } },
       series: [
-        { id: "mean", type: "line", smooth: 0.35, data: routine.map((r) => _routineY(r.mean_hour)),
+        { id: "mean", type: "line", smooth: 0.35, data: ys, connectNulls: false,
           lineStyle: { color: c.accent, width: 2.5 }, symbol: "circle",
           symbolSize: (v, p) => 8 + 14 * Math.sqrt(routine[p.dataIndex].plays / maxPlays),
           itemStyle: { color: c.accent, borderColor: c.panel, borderWidth: 2 },
-          label: { show: true, position: "top", distance: 10, color: c.text2, fontSize: 10.5, formatter: (p) => hourLabel(routine[p.dataIndex].mean_hour) },
+          label: { show: true, position: "top", distance: 10, color: c.text2, fontSize: 10.5, formatter: (p) => (routine[p.dataIndex].mean_hour == null ? "" : hourLabel(routine[p.dataIndex].mean_hour)) },
           animationDuration: 1200, animationEasing: "cubicOut" },
-        { id: "peak", type: "scatter", data: routine.map((r) => _routineY(r.peak_hour)), symbol: "diamond", symbolSize: 9,
+        { id: "peak", type: "scatter", data: peaks, symbol: "diamond", symbolSize: 9,
           itemStyle: { color: c.text2, opacity: 0.55 }, z: 1 },
       ],
     }, true);
@@ -978,12 +983,15 @@ function ListeningMap({ active, refreshVersion = 0, knownYears = null, win = "" 
   useEffect(() => {
     if (!active) return;
     let stale = false;
+    const key = `${win}|${refreshVersion}`;
     fetch(withQuery("/api/listening-story", winQ(win), tzQ()))
       .then((r) => (r.ok ? r.json() : Promise.reject(r.statusText)))
-      .then((d) => { if (!stale) setStory(d); })
-      .catch(() => { if (!stale) setStory({ error: true }); });
+      .then((d) => { if (!stale) setStory({ ...d, key }); })
+      .catch(() => { if (!stale) setStory({ error: true, key }); });
     return () => { stale = true; };
   }, [active, refreshVersion, win]);
+  // A window change closes the open day; a story from another window isn't shown.
+  useEffect(() => { setDay(null); }, [win]);
 
   useEffect(() => {
     if (!active) return;
@@ -1035,7 +1043,7 @@ function ListeningMap({ active, refreshVersion = 0, knownYears = null, win = "" 
     el.style.height = (vertical ? top + 54 * cell : top + 7 * cell) + legend + "px";
     calChart.current.resize();
     calChart.current.setOption({
-      backgroundColor: "transparent",
+      backgroundColor: "transparent", animation: !prefersReducedMotion(),
       tooltip: { formatter: (p) => `${p.data[0]} — ${p.data[1]} plays<br/><span style="opacity:.6">click to see the day</span>`, backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text } },
       // min 1, not 0: a 1-play day has to read differently from an empty one,
       // and empty days are not in the series (they take the calendar's colour).
@@ -1062,15 +1070,16 @@ function ListeningMap({ active, refreshVersion = 0, knownYears = null, win = "" 
   }, [active, loading, mapData, calWidth, calChart.current]);
 
   const hasDays = !!mapData?.data.calendar?.length;
-  const ok = story && !story.error && story.plays > 0;
+  const fresh = story && story.key === `${win}|${refreshVersion}`;
+  const ok = fresh && !story.error && story.plays > 0;
   const shift = ok ? routineShift(story.routine) : null;
   // A day opened from the records may sit in another year: bring the calendar to it.
   const openDay = (date) => { setDay(date); const y = +date.slice(0, 4); if (y !== year) setYear(y); };
 
   return (
     <div className="map-page">
-      {!story && <ChartLoading height={260} />}
-      {story && !ok && <div className="empty"><div className="big">{story.error ? "Couldn't load your listening" : "No plays here yet"}</div></div>}
+      {!fresh && <ChartLoading height={260} />}
+      {fresh && !ok && <div className="empty"><div className="big">{story.error ? "Couldn't load your listening" : "No plays here yet"}</div></div>}
       {ok && <MapHero story={story} onDay={openDay} />}
       <Reveal className="block">
         <div className="card">
@@ -1080,9 +1089,14 @@ function ListeningMap({ active, refreshVersion = 0, knownYears = null, win = "" 
               {yearList.length > 1 && (
                 <div className="seg seg-sm" role="group" aria-label="Calendar year">
                   {yearList.map((y) => (
-                    <button key={y} aria-pressed={year === y} onClick={() => setYear(y)}>{y}</button>
+                    <button key={y} aria-pressed={year === y} onClick={() => { setYear(y); setDay(null); }}>{y}</button>
                   ))}
                 </div>
+              )}
+              {hasDays && (
+                <input type="date" className="day-pick" aria-label="Open a day"
+                  min={mapData.data.calendar[0][0]} max={mapData.data.calendar[mapData.data.calendar.length - 1][0]}
+                  value={day || ""} onChange={(e) => e.target.value && openDay(e.target.value)} />
               )}
               <span className="card-meta">plays per day{year ? ` · ${year}` : ""} · click a day</span>
             </div>
@@ -1090,7 +1104,7 @@ function ListeningMap({ active, refreshVersion = 0, knownYears = null, win = "" 
           {loading && <ChartLoading height={220} />}
           {!loading && !hasDays && <div className="empty">No days with plays</div>}
           <div ref={calRef} className="echart-wrap cal" role="img" aria-label={`Plays per day${year ? " in " + year : ""}`} style={{ display: loading || !hasDays ? "none" : "block" }} />
-          {day && <DayPanel date={day} onClose={() => setDay(null)} />}
+          {day && hasDays && <DayPanel date={day} win={win} refreshVersion={refreshVersion} onClose={() => setDay(null)} />}
         </div>
       </Reveal>
       {ok && story.routine && story.routine.length > 1 && (

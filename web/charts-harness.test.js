@@ -197,8 +197,6 @@ test("a failed ECharts download is announced once and nothing polls", async () =
   }
 });
 
-// #120: the year-less request only learned the year list, which the dashboard
-// already has from the loaded scrobbles.
 test("the Listening Map leads with a headline, records and the routine shift", async () => {
   const realm = makeRealm();
   realm.ctx.echarts = realm.ctx.echartsStub;
@@ -213,6 +211,7 @@ test("the Listening Map leads with a headline, records and the routine shift", a
   }
 });
 
+// The dashboard already knows the years from the loaded scrobbles: no year-less request.
 test("the Listening Map asks for the latest known year directly", async () => {
   const realm = makeRealm();
   const renderer = await mount(realm, "ListeningMap", { knownYears: [2023, 2024] });

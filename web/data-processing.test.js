@@ -621,3 +621,8 @@ test("fmtMinutes", () => {
   assert.equal(fmtMinutes(130), "2h 10m");
   assert.equal(fmtMinutes(120), "2h");
 });
+
+test("unwrapHours steps the short way and skips unknown years", () => {
+  assert.deepEqual(unwrapHours([22, 23.5, 1, null, 2]), [22, 23.5, 25, null, 26]);
+  assert.equal(routineShift([{ year: 2020, mean_hour: 16 }, { year: 2021, mean_hour: null }]), null);
+});

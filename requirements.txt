@@ -6,3 +6,5 @@ pyyaml>=6.0
 fastapi>=0.110
 uvicorn[standard]>=0.27
 httpx>=0.27
+# IANA zones for local listening times; Windows ships none.
+tzdata>=2024.1

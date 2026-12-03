@@ -65,12 +65,12 @@ def test_streaks_busiest_and_sessions(library):
         assert (story["plays"], story["days_active"], story["weekend_share"]) == (6, 4, 0.333)
         assert story["streaks"] == {
             "longest": {"days": 2, "start": "2025-02-04", "end": "2025-02-05"},
-            "current": {"days": 2, "through": "2025-02-05"},
+            "current": None,
         }
         shorter = metrics.listening_story(window="2025-02-01:2025-02-04")
         assert shorter["streaks"] == {
             "longest": {"days": 2, "start": "2025-02-01", "end": "2025-02-02"},
-            "current": {"days": 1, "through": "2025-02-04"},
+            "current": None,
         }
         assert story["busiest_day"] == {
             "date": "2025-02-04", "plays": 3, "top_artist": "Band",
@@ -117,10 +117,51 @@ def test_malformed_day(date):
 
 
 def test_loops_are_left_out_of_records_but_counted_in_totals(library):
-    loop = [(f"2025-03-01T{h:02d}:00Z", "Band", "Song") for h in range(1, 9)]
+    loop = [(f"2025-03-01T01:{m:02d}:00Z", "Band", "Song") for m in range(0, 32, 4)]
     plays = loop + [("2025-03-02T12:00Z", "Band", "Other"), ("2025-03-02T12:05Z", "Band", "Song")]
     with library(plays):
         story = metrics.listening_story()
         assert story["plays"] == 10 and story["loop_plays"] == len(loop) - 1
         assert story["busiest_day"]["date"] == "2025-03-02"
         assert story["streaks"]["longest"]["days"] == 2
+
+
+def test_a_song_once_a_morning_is_not_a_loop(library):
+    with library([(f"2025-03-0{d}T09:00Z", "Band", "Song") for d in range(1, 7)]):
+        story = metrics.listening_story()
+        assert story["loop_plays"] == 0 and story["streaks"]["longest"]["days"] == 6
+
+
+def test_a_loop_split_by_the_window_stays_a_loop(library):
+    loop = [(f"2020-11-23T23:{m:02d}:00Z", "Band", "Song") for m in range(36, 60, 4)]
+    with library(loop + [("2020-11-24T00:00:00Z", "Band", "Song")]):
+        story = metrics.listening_story(window="2020-11-24:2020-11-24")
+        assert story["plays"] == 1 and story["loop_plays"] == 1 and story["busiest_day"] is None
+
+
+def test_current_streak_needs_today_or_yesterday():
+    from datetime import date
+    days = [date(2025, 2, 4), date(2025, 2, 5)]
+    assert metrics._streaks(days, date(2025, 2, 6))["current"] == {"days": 2, "through": "2025-02-05"}
+    assert metrics._streaks(days, date(2025, 2, 7))["current"] is None
+
+
+def test_even_hours_have_no_usual_hour():
+    hours = [0] * 24
+    hours[6] = hours[18] = 25
+    assert metrics._routine({2024: hours})[0]["mean_hour"] is None
+
+
+def test_day_detail_follows_the_window(library):
+    client = TestClient(app)
+    with library([("2025-10-31T20:00:00Z", "Band", "Song"), ("2025-11-01T02:00:00Z", "Band", "Other")]):
+        params = {"date": "2025-10-31", "tz": CHICAGO}
+        assert len(client.get("/api/day", params=params).json()["plays"]) == 2
+        assert len(client.get("/api/day", params={**params, "window": "2025-10"}).json()["plays"]) == 1
+
+
+def test_seasonal_season_follows_local_date(library):
+    with library([("2025-03-01T02:00:00Z", "Band", "Song")]):
+        winter = metrics.seasonal("winter", tz=CHICAGO)
+        assert winter["total"] == 1 and winter["dow"][4] == 1 and winter["hours"][20] == 1
+        assert metrics.seasonal("spring", tz=CHICAGO)["total"] == 0

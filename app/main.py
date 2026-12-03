@@ -166,9 +166,9 @@ def api_listening_story(window: Optional[str] = _WINDOW, tz: Optional[str] = Non
 
 
 @app.get("/api/day")
-def api_day(date: str, tz: Optional[str] = None):
+def api_day(date: str, tz: Optional[str] = None, window: Optional[str] = _WINDOW):
     try:
-        return metrics.day_plays(date, tz=tz)
+        return metrics.day_plays(date, tz=tz, window=window)
     except metrics.InvalidDay as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

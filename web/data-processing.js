@@ -860,11 +860,12 @@ function hourShift(a, b) {
   return d;
 }
 
-/* How the usual listening hour moved across `routine` rows ({ year, mean_hour }), first to
-   last; null with fewer than two years or a move under an hour. */
+/* How the usual listening hour moved across `routine` rows ({ year, mean_hour|null }), first to
+   last known; null with fewer than two known years or a move under an hour. */
 function routineShift(routine) {
-  if (!routine || routine.length < 2) return null;
-  const a = routine[0], b = routine[routine.length - 1];
+  const known = (routine || []).filter((r) => r.mean_hour != null);
+  if (known.length < 2) return null;
+  const a = known[0], b = known[known.length - 1];
   const hours = hourShift(a.mean_hour, b.mean_hour);
   if (Math.abs(hours) < 1) return null;
   return { from: a, to: b, hours, later: hours > 0 };
@@ -875,4 +876,15 @@ function fmtMinutes(min) {
   const m = Math.round(min);
   if (m < 60) return `${m} min`;
   return `${Math.floor(m / 60)}h${m % 60 ? " " + (m % 60) + "m" : ""}`;
+}
+
+/* Hours (0–24, or null) laid out so each step takes the short way round the clock: 23 then 1
+   gives 23, 25. Nulls stay null and don't break the chain. */
+function unwrapHours(hours) {
+  let prev = null;
+  return hours.map((h) => {
+    if (h == null) return null;
+    prev = prev == null ? h : prev + hourShift(prev, h);
+    return prev;
+  });
 }
