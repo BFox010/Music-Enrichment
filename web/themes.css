@@ -274,7 +274,9 @@ a { color: inherit; }
 /* ============================================================
    KPI row
    ============================================================ */
-.kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 14px; margin-bottom: 28px; }
+/* Flex, not grid, so a row with fewer cards than columns centres; each card keeps a column's width. */
+.kpis { --kpi-cols: 6; --kpi-gap: 14px; display: flex; flex-wrap: wrap; justify-content: center; gap: var(--kpi-gap); margin-bottom: 28px; }
+.kpis > * { flex: 0 0 calc((100% - (var(--kpi-cols) - 1) * var(--kpi-gap)) / var(--kpi-cols)); min-width: 0; }
 .kpi {
   background: var(--panel); border: var(--card-border); border-radius: var(--radius);
   box-shadow: var(--card-shadow); padding: 16px 16px 15px;
@@ -589,12 +591,12 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
    Responsive
    ============================================================ */
 @media (max-width: 1100px) {
-  .kpis { grid-template-columns: repeat(3, 1fr); }
+  .kpis { --kpi-cols: 3; }
   .g-32 { grid-template-columns: 1fr; }
 }
 @media (max-width: 720px) {
   .app { padding: 18px 16px 70px; }
-  .kpis { grid-template-columns: repeat(2, 1fr); }
+  .kpis { --kpi-cols: 2; }
   .seasons { grid-template-columns: repeat(2, 1fr); }
   .g-2 { grid-template-columns: 1fr; }
   .search input { width: 150px; }
@@ -606,7 +608,7 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
 }
 @media (max-width: 480px) {
   .app  { padding: 14px 12px 64px; }
-  .kpis { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .kpis { --kpi-cols: 2; --kpi-gap: 10px; }
   .kpi  { padding: 13px 13px 12px; }
   .kpi .kpi-val { font-size: 25px; }
   .seasons { grid-template-columns: repeat(2, 1fr); gap: 8px; }
