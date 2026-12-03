@@ -96,8 +96,12 @@ def test_lift_threshold_and_alias_staples(seasonal_client):
     assert body["defining"]["moods"] == [
         {"name": "Calm", "plays": 16, "lift": pytest.approx((16 / 35) / (0.5 / 26))}]
     assert [r["name"] for r in body["defining"]["artists"]] == ["A", "B"]
-    assert body["top_tracks"][0] == {"id": "a", "artist": "A", "track": "Staple", "plays": 16}
-    assert body["staples"] == [dict(body["top_tracks"][0], years=[2024, 2025, 2026])]
+    assert body["top_tracks"][0] == {"id": "a", "artist": "A", "track": "Staple", "plays": 16, "artwork_url": None}
+    staple = body["staples"][0]
+    assert len(body["staples"]) == 1
+    top = {k: v for k, v in body["top_tracks"][0].items() if k != "artwork_url"}
+    assert {k: v for k, v in staple.items() if k != "by_year"} == dict(top, years=[2024, 2025, 2026])
+    assert sum(staple["by_year"].values()) == 16
 
 
 def test_empty_season_and_empty_history(seasonal_client):
