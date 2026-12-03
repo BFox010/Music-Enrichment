@@ -1553,12 +1553,8 @@ def _band(listeners: int) -> str:
     return key
 
 
-def mainstream(window: Optional[str] = None, top: int = 15) -> dict[str, Any]:
-    """How mainstream the plays in ``window`` are, by each track's global listeners.
-
-    Plays of tracks Last.fm has no listener count for are left out of every
-    figure; ``covered`` says how many plays the figures rest on.
-    """
+def _mainstream_scan(window: Optional[str]) -> dict[str, Any]:
+    """One pass over ``window``'s plays: listener logs, band and per-track play counts."""
     snap = get_snapshot()
     index = _track_index(snap)
     matches = window_predicate(window)
@@ -1586,23 +1582,42 @@ def mainstream(window: Optional[str] = None, top: int = 15) -> dict[str, Any]:
         key = track.get("canonical_track_id") or "|".join(_name_key(track))
         plays[key] += 1
         rows[key] = track
+    return {"logs": logs, "by_year": by_year, "band_plays": band_plays, "plays": plays,
+            "rows": rows, "total": total, "by_album": by_album}
 
-    def _item(key: str) -> dict:
-        t = rows[key]
-        return {
-            "id": t.get("canonical_track_id"),
-            "track": t.get("track") or "",
-            "artist": t.get("artist") or "",
-            "album": t.get("album") or "",
-            "artwork_url": t.get("artwork_url") or _cover(by_album.get(_album_id(t), [])),
-            "plays": plays[key],
-            "listeners": t["lastfm_listeners"],
-        }
 
-    def _top(band: str) -> list[dict]:
-        keys = [k for k in plays if _band(rows[k]["lastfm_listeners"]) == band]
-        keys.sort(key=lambda k: (-plays[k], rows[k]["lastfm_listeners"], k))
-        return [_item(k) for k in keys[:top]]
+def _mainstream_band(scan: dict[str, Any], band: str) -> list[str]:
+    """Track keys in ``band``, most played first."""
+    plays, rows = scan["plays"], scan["rows"]
+    keys = [k for k in plays if _band(rows[k]["lastfm_listeners"]) == band]
+    keys.sort(key=lambda k: (-plays[k], rows[k]["lastfm_listeners"], k))
+    return keys
+
+
+def _mainstream_item(scan: dict[str, Any], key: str) -> dict:
+    t = scan["rows"][key]
+    return {
+        "id": t.get("canonical_track_id"),
+        "track": t.get("track") or "",
+        "artist": t.get("artist") or "",
+        "album": t.get("album") or "",
+        "artwork_url": t.get("artwork_url") or _cover(scan["by_album"].get(_album_id(t), [])),
+        "plays": scan["plays"][key],
+        "listeners": t["lastfm_listeners"],
+    }
+
+
+def mainstream(window: Optional[str] = None, top: int = 15) -> dict[str, Any]:
+    """How mainstream the plays in ``window`` are, by each track's global listeners.
+
+    Plays of tracks Last.fm has no listener count for are left out of every
+    figure; ``covered`` says how many plays the figures rest on. Deep cuts and
+    hits carry their first ``top`` rows; ``*_total`` says how many
+    mainstream_tracks can page through.
+    """
+    scan = _mainstream_scan(window)
+    logs, by_year, band_plays, total = scan["logs"], scan["by_year"], scan["band_plays"], scan["total"]
+    deep, hits = _mainstream_band(scan, "deep"), _mainstream_band(scan, "hit")
 
     covered = len(logs)
     ordered = sorted(logs)
@@ -1621,6 +1636,17 @@ def mainstream(window: Optional[str] = None, top: int = 15) -> dict[str, Any]:
             {"year": y, "score": _mainstream_score(xs), "plays": len(xs)}
             for y, xs in sorted(by_year.items()) if len(xs) >= MAINSTREAM_MIN_YEAR_PLAYS
         ],
-        "deep_cuts": _top("deep"),
-        "hits": _top("hit"),
+        "deep_cuts": [_mainstream_item(scan, k) for k in deep[:top]],
+        "hits": [_mainstream_item(scan, k) for k in hits[:top]],
+        "deep_total": len(deep),
+        "hits_total": len(hits),
     }
+
+
+def mainstream_tracks(band: str, window: Optional[str] = None,
+                      offset: int = 0, limit: int = 30) -> dict[str, Any]:
+    """One page of a band's tracks, most played first, for the scrolling lists."""
+    scan = _mainstream_scan(window)
+    keys = _mainstream_band(scan, band)
+    return {"band": band, "offset": offset, "total": len(keys),
+            "items": [_mainstream_item(scan, k) for k in keys[offset:offset + limit]]}

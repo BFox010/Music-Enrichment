@@ -261,6 +261,16 @@ def api_mainstream(top: int = Query(15, ge=1, le=100), window: Optional[str] = _
     return metrics.mainstream(window=window, top=top)
 
 
+@app.get("/api/mainstream/tracks")
+def api_mainstream_tracks(
+    band: str = Query(..., pattern="^(deep|hit)$"),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(30, ge=1, le=100),
+    window: Optional[str] = _WINDOW,
+):
+    return metrics.mainstream_tracks(band, window=window, offset=offset, limit=limit)
+
+
 @app.get("/api/discover")
 def api_discover(top: int = Query(30, ge=1, le=100), window: Optional[str] = _WINDOW):
     # Imported here: it builds a Last.fm client, which no other route needs.

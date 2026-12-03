@@ -64,6 +64,7 @@ const MAINSTREAM_API = {
     { key: "hit", min: 1000000, plays: 30, pct: 30 },
   ],
   by_year: [{ year: 2023, score: 58, plays: 45 }, { year: 2024, score: 70, plays: 55 }],
+  deep_total: 1, hits_total: 1,
   deep_cuts: [{ id: "one", track: "Deep Track", artist: "A", album: "Record", artwork_url: "https://example.test/cover.jpg", plays: 10, listeners: 7800 }],
   hits: [{ id: "two", track: "Hit Track", artist: "B", album: "Record II", artwork_url: null, plays: 30, listeners: 1200000 }],
 };
@@ -148,7 +149,7 @@ async function mount(realm, name, props) {
   let renderer;
   await TestRenderer.act(async () => {
     renderer = TestRenderer.create(React.createElement(realm.ctx[name], { active: true, ...props }), {
-      createNodeMock: () => ({ clientWidth: 800, clientHeight: 400, style: {}, focus() {} }),
+      createNodeMock: ({ props }) => ({ props, clientWidth: 800, clientHeight: 400, style: {}, focus() {} }),
     });
   });
   // Two passes: without knownYears the Listening Map learns its year list first.
@@ -589,6 +590,170 @@ test("Mainstream follows the window and refresh, ignoring stale responses and sh
     await TestRenderer.act(async () => pending.get(current)({ ...MAINSTREAM_API, score: null, median_listeners: null }));
     assert.equal(renderer.root.findByProps({ className: "empty" }).children.join(""), "None");
     assert.equal(renderer.root.findAllByType("button").length, 0);
+  } finally {
+    await TestRenderer.act(async () => renderer.unmount());
+  }
+});
+
+function mainstreamTrackRows(band, offset, count) {
+  const template = band === "deep" ? MAINSTREAM_API.deep_cuts[0] : MAINSTREAM_API.hits[0];
+  return Array.from({ length: count }, (_, i) => {
+    const id = `${band}-${offset + i + 1}`;
+    return { ...template, id, track: id };
+  });
+}
+
+function observeMainstream(ctx) {
+  const observers = new Map();
+  ctx.IntersectionObserver = class {
+    constructor(callback, { root }) {
+      assert.equal(root.props.className, "mainstream-track-scroll");
+      this.title = root.props["aria-label"];
+      this.intersect = (isIntersecting = true) => callback([{ isIntersecting }]);
+    }
+    observe(sentinel) {
+      assert.equal(sentinel.props.className, "mainstream-track-tail");
+      observers.set(this.title, this);
+    }
+    disconnect() { observers.delete(this.title); }
+  };
+  return observers;
+}
+
+test("Mainstream appends independent 30-track batches and stops at each total", async () => {
+  const realm = makeRealm();
+  const { ctx } = realm;
+  const observers = observeMainstream(ctx);
+  const requests = [];
+  ctx.fetch = async (url) => {
+    const { pathname, searchParams } = new URL(url, "https://example.test");
+    if (pathname === "/api/mainstream") return { ok: true, json: async () => ({
+      ...MAINSTREAM_API, by_year: [], deep_total: 46, hits_total: 17,
+      deep_cuts: mainstreamTrackRows("deep", 0, 15), hits: mainstreamTrackRows("hit", 0, 15),
+    }) };
+    assert.equal(pathname, "/api/mainstream/tracks");
+    const params = Object.fromEntries(searchParams);
+    return new Promise((resolve) => requests.push({ params, finish(total) {
+      const offset = Number(params.offset);
+      const items = mainstreamTrackRows(params.band, offset, Math.min(30, total - offset));
+      resolve({ ok: true, json: async () => ({ band: params.band, offset, total, items }) });
+    } }));
+  };
+  const opened = [];
+  const renderer = await mount(realm, "MainstreamPage", { win: "2024", onOpen: (target) => opened.push(target) });
+  try {
+    const root = renderer.root;
+    const list = (title) => root.findByProps({ role: "region", "aria-label": title });
+    const ranks = (title) => list(title).findAllByProps({ className: "album-rank num" }).map((row) => Number(row.children[0]));
+    assert.deepEqual(root.findAllByProps({ title: "Total tracks" }).map((n) => n.children[0]), ["46", "17"]);
+    const deep = observers.get("Deep cuts");
+    TestRenderer.act(() => deep.intersect(false));
+    assert.equal(requests.length, 0);
+    TestRenderer.act(() => {
+      deep.intersect();
+      deep.intersect();
+    });
+    assert.equal(requests.length, 1);
+    assert.equal(list("Deep cuts").findByProps({ role: "status" }).findByProps({ className: "echart-loading" }).children[0], "Loading…");
+    assert.equal(list("Hits").findAllByProps({ className: "echart-loading" }).length, 0);
+    TestRenderer.act(() => observers.get("Hits").intersect());
+    assert.deepEqual(requests.map(({ params }) => params), [
+      { band: "deep", offset: "15", limit: "30", window: "2024" },
+      { band: "hit", offset: "15", limit: "30", window: "2024" },
+    ]);
+    await TestRenderer.act(async () => requests[1].finish(17));
+    assert.equal(ranks("Hits").at(-1), 17);
+    assert.equal(ranks("Deep cuts").at(-1), 15);
+    assert.equal(observers.has("Hits"), false);
+    assert.equal(list("Hits").findAllByProps({ role: "status" }).length, 0);
+
+    await TestRenderer.act(async () => requests[0].finish(46));
+    assert.deepEqual(ranks("Deep cuts"), Array.from({ length: 45 }, (_, i) => i + 1));
+    const appended = list("Deep cuts").findAllByType("button").at(-1);
+    assert.equal(appended.findByType("img").props.width, 36);
+    appended.props.onClick();
+    assert.equal(opened[0].id, "deep-45");
+    TestRenderer.act(() => observers.get("Deep cuts").intersect());
+    assert.deepEqual(requests[2].params, { band: "deep", offset: "45", limit: "30", window: "2024" });
+    await TestRenderer.act(async () => requests[2].finish(46));
+    assert.equal(ranks("Deep cuts").at(-1), 46);
+    assert.equal(observers.size, 0);
+    assert.equal(root.findAllByProps({ className: "mainstream-track-tail" }).length, 0);
+    assert.equal(requests.length, 3);
+  } finally {
+    await TestRenderer.act(async () => renderer.unmount());
+  }
+});
+
+test("Mainstream resets both scroll lists on timeframe change and refresh", async () => {
+  const realm = makeRealm();
+  const { ctx } = realm;
+  const observers = observeMainstream(ctx);
+  const pending = [];
+  const summary = {
+    ...MAINSTREAM_API, by_year: [], deep_total: 3, hits_total: 3,
+  };
+  ctx.fetch = async (url) => {
+    if (url.startsWith("/api/mainstream?")) return { ok: true, json: async () => summary };
+    return new Promise((resolve) => pending.push({ url, finish(track) {
+      resolve({ ok: true, json: async () => ({ total: 3, items: [{ ...MAINSTREAM_API.deep_cuts[0], id: track, track }] }) });
+    } }));
+  };
+  const renderer = await mount(realm, "MainstreamPage", { win: "2024" });
+  const change = (win, refreshVersion) => renderer.update(React.createElement(ctx.MainstreamPage, { active: true, win, refreshVersion }));
+  const intersectBoth = () => TestRenderer.act(() => {
+    observers.get("Deep cuts").intersect();
+    observers.get("Hits").intersect();
+  });
+  const names = () => renderer.root.findAllByProps({ className: "album-name" }).map((n) => n.children[0]);
+  try {
+    intersectBoth();
+    await TestRenderer.act(async () => pending[0].finish("2024 deep"));
+    assert.deepEqual(names(), ["Deep Track", "2024 deep", "Hit Track"]);
+
+    await TestRenderer.act(async () => change("2025-01", 0));
+    assert.deepEqual(names(), ["Deep Track", "Hit Track"]);
+    intersectBoth();
+    await TestRenderer.act(async () => {
+      pending[1].finish("2024 hit");
+      pending[3].finish("2025 hit");
+    });
+    assert.deepEqual(names(), ["Deep Track", "Hit Track", "2025 hit"]);
+
+    await TestRenderer.act(async () => change("2025-01", 1));
+    intersectBoth();
+    await TestRenderer.act(async () => pending[2].finish("Before refresh"));
+    assert.deepEqual(names(), ["Deep Track", "Hit Track"]);
+    assert.deepEqual(pending.map(({ url }) => url), ["2024", "2025-01", "2025-01"].flatMap((win) =>
+      ["deep", "hit"].map((band) => `/api/mainstream/tracks?band=${band}&offset=1&limit=30&window=${win}`)));
+  } finally {
+    await TestRenderer.act(async () => renderer.unmount());
+  }
+});
+
+test("Mainstream can load without an observer and retry the same offset", async () => {
+  const realm = makeRealm();
+  const { ctx } = realm;
+  const requests = [];
+  ctx.fetch = async (url) => {
+    if (url.startsWith("/api/mainstream?")) return { ok: true, json: async () => ({
+      ...MAINSTREAM_API, by_year: [], deep_total: 2, hits: [], hits_total: 0,
+    }) };
+    requests.push(url);
+    if (requests.length === 1) return { ok: false, statusText: "Unavailable" };
+    return { ok: true, json: async () => ({ total: 2, items: mainstreamTrackRows("deep", 1, 1) }) };
+  };
+  const renderer = await mount(realm, "MainstreamPage");
+  try {
+    const root = renderer.root;
+    assert.equal(root.findByProps({ role: "region", "aria-label": "Hits" }).findByProps({ className: "empty" }).children[0], "None");
+    const button = () => root.findByProps({ className: "btn" });
+    assert.equal(button().children[0], "Load more");
+    await TestRenderer.act(async () => button().props.onClick());
+    assert.equal(button().children[0], "Retry");
+    await TestRenderer.act(async () => button().props.onClick());
+    assert.equal(root.findAllByProps({ className: "btn" }).length, 0);
+    assert.deepEqual(requests, Array(2).fill("/api/mainstream/tracks?band=deep&offset=1&limit=30"));
   } finally {
     await TestRenderer.act(async () => renderer.unmount());
   }

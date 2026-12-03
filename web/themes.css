@@ -1196,13 +1196,23 @@ button.sstat.map-busy { appearance: none; background: none; border: 0; padding: 
 .mainstream-legend strong { font-family: var(--font-mono); color: var(--text); }
 .mainstream-chart { width: 100%; height: 200px; }
 
+.mainstream-track-scroll {
+  height: 600px; min-width: 0; overflow-y: auto; scrollbar-gutter: stable; scroll-padding-top: 24px;
+}
+.mainstream-track-tail { min-height: 1px; text-align: center; overflow-anchor: none; }
+.mainstream-track-tail .btn { min-height: 36px; margin-block: 4px; }
+.mainstream-track-scroll:focus-visible, .mainstream-track-tail .btn:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: -2px;
+}
 .mainstream-tracks { margin: 0; padding: 0; list-style: none; }
 .mainstream-tracks li + li { border-top: 1px solid var(--line-soft); }
 .mainstream-track-grid {
-  display: grid; grid-template-columns: 2ch 36px minmax(0, 1fr) minmax(5ch, max-content) 9ch;
+  display: grid; grid-template-columns: minmax(4ch, max-content) 36px minmax(0, 1fr) minmax(5ch, max-content) 9ch;
   align-items: center; gap: 8px; padding: 0 4px; text-align: right; font: 11px var(--font-mono);
 }
-.mainstream-track-labels { color: var(--muted-s); }
+.mainstream-track-labels {
+  position: sticky; top: 0; z-index: 1; padding-block: 2px 4px; background: var(--panel); color: var(--muted-s);
+}
 .mainstream-track-labels > :first-child { grid-column: 4; }
 .mainstream-track {
   width: 100%; padding-block: 8px; background: none; color: var(--text); border: 0; border-radius: var(--radius-sm);
@@ -1219,6 +1229,7 @@ button.sstat.map-busy { appearance: none; background: none; border: 0; padding: 
 }
 @media (max-width: 720px) {
   .mainstream-lists { grid-template-columns: minmax(0, 1fr); }
+  .mainstream-track-scroll { height: 350px; }
 }
 
 /* ============================================================
