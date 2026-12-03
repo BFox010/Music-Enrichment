@@ -156,3 +156,39 @@ class TestRoute:
         client = TestClient(app)
         for qs in ("min_peak=0", "min_peak=101", "recent_years=0", "recent_years=6", "top=0"):
             assert client.get(f"/api/forgotten-favorites?{qs}").status_code == 422, qs
+
+
+class TestPresets:
+    """#159: presets and the counts behind each setting."""
+
+    def _scrobbles(self):
+        return (
+            _plays("A", "Binge", "2015-01-01", 10)          # all plays in one year
+            + _plays("B", "Steady", "2015-01-01", 6)
+            + _plays("B", "Steady", "2014-01-01", 5)       # 6 of 11 in the peak year
+            + _plays("C", "Lately", "2019-06-01", 6)       # forgotten only by a 1-year window
+            + _plays("Z", "Anchor", "2020-01-01", 1)
+        )
+
+    def test_focus_keeps_one_year_obsessions(self):
+        with _library(self._scrobbles()):
+            assert {r["track"] for r in metrics.forgotten_favorites(focus=0.7)} == {"Binge"}
+            assert {r["track"] for r in metrics.forgotten_favorites()} == {"Binge", "Steady"}
+
+    def test_counts_match_the_lists(self):
+        with _library(self._scrobbles()):
+            counts = metrics.forgotten_counts()
+            for row in counts["grid"]:
+                rows = metrics.forgotten_favorites(top=999, min_peak=row["min_peak"],
+                                                   recent_years=row["recent_years"])
+                assert row["count"] == len(rows), row
+            by_key = {p["key"]: p["count"] for p in counts["presets"]}
+        assert by_key == {"drifted": 3, "forgotten": 2, "gone": 1, "obsessions": 1}
+
+    def test_counts_route_and_empty_library(self):
+        with _library(self._scrobbles()):
+            body = TestClient(app).get("/api/forgotten-favorites/counts").json()
+        assert [p["key"] for p in body["presets"]] == ["drifted", "forgotten", "gone", "obsessions"]
+        assert len(body["grid"]) == 16
+        with _library([]):
+            assert all(p["count"] == 0 for p in metrics.forgotten_counts()["presets"])
