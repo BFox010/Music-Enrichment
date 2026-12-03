@@ -179,6 +179,14 @@ def api_artist_trajectory(
     return metrics.artist_trajectory(top=top, window=window)
 
 
+@app.get("/api/trajectory-chapters")
+def api_trajectory_chapters(
+    by: str = Query("year", pattern="^(year|season)$"),
+    window: Optional[str] = _WINDOW,
+):
+    return metrics.trajectory_chapters(by=by, window=window)
+
+
 @app.get("/api/top")
 def api_top(
     dim: str = Query("artists", pattern="^(artists|tracks)$"),

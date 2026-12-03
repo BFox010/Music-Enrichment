@@ -682,6 +682,163 @@ def artist_trajectory(top: int = 15, window: Optional[str] = None) -> dict[str, 
     return {"data": data}
 
 
+def _chapter_stats() -> dict:
+    return {"plays": 0, "moods": Counter(), "tagged_plays": 0,
+            "feature_plays": 0, "feature_sums": Counter(), "feature_counts": Counter()}
+
+
+def _chapter_means(stats: dict, minimum: int = 5) -> dict:
+    return {
+        field: round(stats["feature_sums"][field] / stats["feature_counts"][field], 3)
+        if stats["feature_counts"][field] >= max(minimum, 1) else None
+        for field in ("energy", "valence")
+    }
+
+
+_SEASON_ORDER = ("winter", "spring", "summer", "fall")
+
+
+def _previous_chapter(cid: str, by: str) -> str:
+    if by == "year":
+        return str(int(cid) - 1)
+    year, season = cid.split("-")
+    i = _SEASON_ORDER.index(season)
+    return f"{year}-{_SEASON_ORDER[i - 1]}" if i else f"{int(year) - 1}-fall"
+
+
+def trajectory_chapters(by: str = "year", window: Optional[str] = None) -> dict:
+    """Listening chapters relative to the window, with whole-history artist debuts."""
+    snap = get_snapshot()
+    index = _track_index(snap)
+    covers = _album_covers(snap)
+    matches = window_predicate(window)
+    baseline = _chapter_stats()
+    months: dict[str, dict] = {}
+    buckets: dict[str, dict] = {}
+    first: dict[str, tuple[str, str]] = {}
+    history: Counter = Counter()  # chapter id -> plays over the whole history, window or not
+    artist_names: dict[str, str] = {}
+    tracks: dict[tuple[str, str], dict] = {}
+
+    for s in snap.scrobbles:
+        track = _lookup(index, s)
+        row = track if track is not None else s
+        artist = (row.get("artist") or s.get("artist") or "").strip()
+        who = artist.lower()
+        year, month = s.get("year"), s.get("month")
+        period = chapter_id = None
+        if year is not None and month in SEASON_BY_MONTH:
+            period = f"{year}-{month:02d}"
+            season = SEASON_BY_MONTH[month]
+            season_year = _season_year(year, month)
+            chapter_id = str(year) if by == "year" else f"{season_year}-{season}"
+            history[chapter_id] += 1
+            stamp = s.get("scrobbled_at") or period
+            if who and (who not in first or stamp < first[who][0]):
+                first[who] = (stamp, chapter_id)
+        if who:
+            artist_names[who] = artist
+        if not matches(s):
+            continue
+
+        targets = [baseline]
+        if period is not None:
+            if period not in months:
+                months[period] = _chapter_stats()
+            if chapter_id not in buckets:
+                label = str(year) if by == "year" else f"{season.title()} {season_year}"
+                buckets[chapter_id] = dict(_chapter_stats(), label=label, months=Counter(),
+                                           artists=Counter(), tracks=Counter())
+            bucket = buckets[chapter_id]
+            bucket["months"][period] += 1
+            if who:
+                bucket["artists"][who] += 1
+            if row.get("track"):
+                key = _name_key(row)
+                tracks[key] = row
+                bucket["tracks"][key] += 1
+            targets.extend((months[period], bucket))
+
+        tags = list(dict.fromkeys(t for t in ((track or {}).get("mood_tags") or []) if t))
+        features = (track or {}).get("audio_features") or {}
+        for stats in targets:
+            stats["plays"] += 1
+            if tags:
+                stats["tagged_plays"] += 1
+                for tag in tags:
+                    stats["moods"][tag] += 1 / len(tags)
+            if features:
+                stats["feature_plays"] += 1
+                for field in ("energy", "valence"):
+                    if features.get(field) is not None:
+                        stats["feature_sums"][field] += features[field]
+                        stats["feature_counts"][field] += 1
+
+    base_moods = {m: mass / baseline["tagged_plays"]
+                  for m, mass in baseline["moods"].items()}
+    base_means = _chapter_means(baseline, minimum=1)
+    chapters = []
+    for cid, stats in sorted(buckets.items(), key=lambda item: min(item[1]["months"])):
+        if stats["plays"] < 20:
+            continue
+        chapter_months = stats["months"]
+        means = _chapter_means(stats)
+        mood_rows = []
+        for mood, mass in stats["moods"].most_common():
+            share = mass / stats["tagged_plays"]
+            mood_rows.append({"mood": mood, "share": share, "lift": share / base_moods[mood]})
+        selected = sorted((m for m in mood_rows if m["share"] >= 0.08 and m["lift"] >= 1.15),
+                          key=lambda m: -m["lift"])[:3] or mood_rows[:1]
+        vibe = None
+        if all(means[f] is not None and base_means[f] is not None for f in means):
+            words = []
+            for field, high, low in (("valence", "brighter", "darker"),
+                                     ("energy", "more driving", "softer")):
+                delta = (stats["feature_sums"][field] / stats["feature_counts"][field]
+                         - baseline["feature_sums"][field] / baseline["feature_counts"][field])
+                if delta > 0.03:
+                    words.append(high)
+                elif delta < -0.03:
+                    words.append(low)
+            vibe = " & ".join(words) or "your usual wavelength"
+        top_artist = None
+        if stats["artists"]:
+            who, plays = stats["artists"].most_common(1)[0]
+            top_artist = {"name": artist_names[who], "plays": plays,
+                          "share": round(plays / stats["plays"], 3)}
+        top_track = None
+        if stats["tracks"]:
+            key, plays = stats["tracks"].most_common(1)[0]
+            row = tracks[key]
+            top_track = {"artist": row.get("artist") or "", "track": row["track"],
+                         "plays": plays,
+                         "artwork_url": row.get("artwork_url") or covers.get(_album_id(row))}
+        # After a silence every artist debuts, so "new" needs listening in the chapter just before.
+        newcomer = None
+        if history[_previous_chapter(cid, by)] >= 20:
+            newcomer = next(({"name": artist_names[who], "plays": plays}
+                             for who, plays in stats["artists"].most_common()
+                             if who in first and first[who][1] == cid), None)
+        chapters.append({
+            "id": cid, "label": stats["label"], "start": min(chapter_months),
+            "end": max(chapter_months),
+            "anchor": min(chapter_months, key=lambda p: (-chapter_months[p], p)),
+            "plays": stats["plays"], "prev_plays": chapters[-1]["plays"] if chapters else None,
+            "top_artist": top_artist, "top_track": top_track,
+            "moods": [{"mood": m["mood"], "share": round(m["share"], 3),
+                       "lift": round(m["lift"], 3)} for m in selected],
+            **means, "vibe": vibe, "newcomer": newcomer,
+        })
+    return {
+        "by": by,
+        "baseline": {"plays": baseline["plays"],
+                     "moods": {m: round(share, 3) for m, share in base_moods.items()}, **base_means},
+        "months": [{"period": p, "plays": stats["plays"], **_chapter_means(stats),
+                    "feature_plays": stats["feature_plays"]} for p, stats in sorted(months.items())],
+        "chapters": chapters,
+    }
+
+
 def top_items(
     dim: str = "artists", n: int = 20, window: Optional[str] = None,
 ) -> list[dict]:
