@@ -973,14 +973,15 @@ function App() {
 
         {/* ── PAGE: Track Explorer ────────────────────────────────── */}
         <div style={{ display: on("explorer") ? "" : "none" }}>
+          <TracksStory rows={filtered} playOf={playOf} tfLabel={_tfLabel(timeframe)} narrowed={filtered.length !== tracks.length} onOpen={setDetail} />
           <FilterBar filters={filters} onRemove={removeFilter} onClear={clearFilters} sort={sort} onSort={setSort} onToggle={setFilter} onRange={setFilterValue} decades={explorerRanges.decades} years={explorerRanges.years} curYear={ANCHOR.curYear} />
           <section className="block">
             <div className="card">
               <div className="card-head">
                 <h3 className="card-title">Track explorer</h3>
                 <div className="explorer-actions">
-                  <button className="icon-btn" onClick={() => { setSort("shuffle"); setShuffleSeed((s) => s + 1); }} title="Shuffle tracks">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M16 3h5v5" /><path d="M4 20L21 3" /><path d="M21 16v5h-5" /><path d="M15 15l6 6" /><path d="M4 4l5 5" /></svg>
+                  <button className="icon-btn shuffle-btn" onClick={() => { setSort("shuffle"); setShuffleSeed((s) => s + 1); }} title="Shuffle tracks">
+                    <svg key={shuffleSeed} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M16 3h5v5" /><path d="M4 20L21 3" /><path d="M21 16v5h-5" /><path d="M15 15l6 6" /><path d="M4 4l5 5" /></svg>
                     Shuffle
                   </button>
                   <button className="icon-btn" onClick={() => setInfoOpen(true)} title="What do these mean?" aria-label="Legend">
@@ -1023,6 +1024,7 @@ function App() {
               <div className="modal-body">
                 <div className="legend-group">
                   <div className="legend-gtitle">Mood source <span className="lg-note">how a track's mood tags were assigned</span></div>
+                  <div className="legend-item"><span className="msrc manual">manual</span><span>Hand-reviewed in the heavy-bass pass; outranks every other source.</span></div>
                   <div className="legend-item"><span className="msrc audit">audit</span><span>Human-reviewed and corrected — highest confidence.</span></div>
                   <div className="legend-item"><span className="msrc claude_batch">claude</span><span>Classified by the Claude batch labeller from tags, lyrics &amp; audio features.</span></div>
                   <div className="legend-item"><span className="msrc centroid">centroid</span><span>Inferred from audio-feature similarity to labelled tracks — medium confidence.</span></div>
@@ -1047,6 +1049,10 @@ function App() {
                     <span className="covdots"><span className="covdot"></span></span>
                     <span>A <b>dim</b> square means that source is missing for the track.</span>
                   </div>
+                </div>
+                <div className="legend-group">
+                  <div className="legend-gtitle">Plays <span className="lg-note">in the timeframe you picked</span></div>
+                  <div className="legend-item"><span className="td-plays legend-plays" style={{ "--pw": 0.6 }}><span className="pbar"><i /></span></span><span>The bar under each count compares it with the most played track in the list.</span></div>
                 </div>
                 <div className="legend-group">
                   <div className="legend-gtitle">Moods <span className="lg-note">grouped into families — warm is energy, blue is low, green is bright</span></div>

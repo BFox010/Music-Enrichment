@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import tempfile
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -785,7 +786,7 @@ def _classify_in(monkeypatch, root: Path, library: list[dict], *, tracks_name: s
     monkeypatch.setattr(cm, "REPO_ROOT", root)
     monkeypatch.setattr(cm, "CLAUDE_BATCH_PATH", root / "claude_mood_batch.jsonl")
     if audit_csv is not None:
-        (root / "mood_audit.csv").write_text(audit_csv, encoding="utf-8")
+        (root / "mood_audit.csv").write_bytes(audit_csv.encode("utf-8"))
     if tracks_name is not None:
         (root / tracks_name).write_text(
             "".join(json.dumps(r) + "\n" for r in library), encoding="utf-8")
@@ -800,6 +801,72 @@ def _classify_in(monkeypatch, root: Path, library: list[dict], *, tracks_name: s
 def _row(track: str, **extra) -> dict:
     return {"artist": "Band", "track": track, "artist_normalized": "band",
             "track_normalized": track.lower(), "audio_features": _features(), **extra}
+
+
+@pytest.mark.parametrize("audit_track, expected_mood", [("Joined", "Fast"), ("No Features", "Slow")])
+def test_evaluate_and_classify_cross_validate_the_same_rows(
+    monkeypatch, tmp_path, audit_track, expected_mood,
+):
+    import pipeline.evaluate_moods as em
+
+    monkeypatch.setattr(em, "REPO_ROOT", tmp_path)
+    calls = []
+    original_cv = em.cross_validate
+
+    def capture(training, stats):
+        calls.append(training)
+        return original_cv(training, stats)
+
+    monkeypatch.setattr(em, "cross_validate", capture)
+    audit_csv = f"artist,track,mood_tags\r\nBand,{audit_track},Fast\r\n"
+    library = [
+        _row("Joined"),
+        _row("Recovered", mood_source="audit", mood_tags=["Slow"]),
+        _row("No Features") | {"audio_features": None},
+    ]
+    _classify_in(monkeypatch, tmp_path, library, tracks_name="tracks.jsonl", audit_csv=audit_csv)
+    report = em.evaluate(tracks_path=tmp_path / "tracks.jsonl", output_path=tmp_path / "eval.json",
+                         run_log_path=tmp_path / "eval.log")
+
+    expected_training = [([expected_mood], _features())]
+    assert calls == [expected_training, expected_training]
+    assert report["training_rows"] == report["n"] == len(expected_training)
+    assert report["audit_sha256"] == sha256(audit_csv.encode("utf-8")).hexdigest()
+
+
+@pytest.mark.parametrize("report_state", ["audit_changed", "size_changed", "legacy", "current"])
+def test_classify_checks_report_fingerprint(monkeypatch, tmp_path, report_state):
+    import pipeline.evaluate_moods as em
+
+    audit_csv = "artist,track,mood_tags\nBand,Joined,Fast\n"
+    report = {"per_mood": {"Fast": {"precision": 1.0, "lift": 2.0}}}
+    if report_state != "legacy":
+        report["training_rows"] = 2 if report_state == "size_changed" else 1
+        audit_bytes = audit_csv.encode("utf-8")
+        if report_state == "audit_changed":
+            audit_bytes = audit_bytes.replace(b"Fast", b"Slow")
+        report["audit_sha256"] = sha256(audit_bytes).hexdigest()
+    (tmp_path / "mood_eval.json").write_text(json.dumps(report), encoding="utf-8")
+
+    calls = []
+
+    def inline_cv(training, stats):
+        calls.append(training)
+        return {"per_mood": {"Fast": {"precision": 1.0, "lift": 1.0}}}
+
+    monkeypatch.setattr(em, "cross_validate", inline_cv)
+    _, rows = _classify_in(monkeypatch, tmp_path, [_row("Joined"), _row("Twin")],
+                           tracks_name="tracks.jsonl", audit_csv=audit_csv)
+    log_text = (tmp_path / "run.log").read_text(encoding="utf-8")
+
+    if report_state == "current":
+        assert calls == []
+        assert "is stale" not in log_text
+        assert rows["twin"]["mood_tags"] == ["Fast"]
+    else:
+        assert calls == [[(["Fast"], _features())]]
+        assert "mood_eval.json is stale" in log_text
+        assert rows["twin"]["mood_tags"] is None
 
 
 class TestInputSelection:

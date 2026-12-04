@@ -161,6 +161,72 @@ class TestMoodSourceRankPrecedence:
         assert merged["mood_source"] == "audit"
 
 
+class TestPerTagMoodProvenance:
+    def test_manual_bundle_survives_lower_ranked_moods(self) -> None:
+        existing = {
+            "mood_source": "manual", "mood_tags": ["Sad"],
+            "mood_tag_sources": {"Sad": "claude_batch"},
+            "mood_tag_removed": ["Heavy Bass"],
+        }
+        new = {
+            "mood_source": "claude_batch", "mood_tags": ["Heavy Bass"],
+            "mood_tag_sources": None, "mood_tag_removed": None,
+        }
+        merged = _merge_with_existing(new, existing)
+        assert merged["mood_tags"] == ["Sad"]
+        assert merged["mood_tag_sources"] == {"Sad": "claude_batch"}
+        assert merged["mood_tag_removed"] == ["Heavy Bass"]
+
+    def test_phase_6_recovery_preserves_provenance_for_same_manual_tags(self) -> None:
+        from pipeline.classify_moods import _apply_label, _recover_owner_labels
+        existing = {
+            "artist_normalized": "a", "track_normalized": "t",
+            "mood_source": "manual", "mood_tags": ["Sad"],
+            "mood_confidence": "high", "mood_distance": None,
+            "mood_tag_sources": {"Sad": "claude_batch"},
+            "mood_tag_removed": ["Heavy Bass"],
+        }
+        new = {"artist_normalized": "a", "track_normalized": "t"}
+        _apply_label(new, _recover_owner_labels([existing])[("a", "t")])
+        assert _merge_with_existing(new, existing) == existing
+
+    def test_phase_6_recovers_a_manual_row_emptied_by_a_removal(self) -> None:
+        from pipeline.classify_moods import _recover_owner_labels
+        row = {
+            "artist_normalized": "a", "track_normalized": "t",
+            "mood_source": "manual", "mood_tags": [],
+            "mood_tag_sources": {}, "mood_tag_removed": ["Heavy Bass"],
+        }
+        label = _recover_owner_labels([row])[("a", "t")]
+        assert label["mood_tags"] == [] and label["mood_tag_removed"] == ["Heavy Bass"]
+
+    @pytest.mark.parametrize("provenance", [{}, {"mood_tag_sources": None, "mood_tag_removed": None}])
+    def test_new_mood_verdict_clears_stale_provenance(self, provenance) -> None:
+        existing = {
+            "mood_source": "centroid", "mood_tags": ["Sad"],
+            "mood_tag_sources": {"Sad": "centroid"}, "mood_tag_removed": ["Heavy Bass"],
+        }
+        new = {
+            "mood_source": None, "mood_tags": None,
+            "mood_confidence": None, "mood_distance": None, **provenance,
+        }
+        merged = _merge_with_existing(new, existing)
+        assert merged["mood_tags"] is None
+        assert merged["mood_tag_sources"] is None
+        assert merged["mood_tag_removed"] is None
+
+    def test_fresh_removal_replaces_the_whole_bundle_when_no_tags_remain(self) -> None:
+        existing = {
+            "mood_source": "manual", "mood_tags": ["Heavy Bass"],
+            "mood_tag_sources": {"Heavy Bass": "manual"},
+        }
+        new = {
+            "mood_source": "manual", "mood_tags": [],
+            "mood_tag_sources": {}, "mood_tag_removed": ["Heavy Bass"],
+        }
+        assert _merge_with_existing(new, existing) == new
+
+
 class TestNullMoodVerdict:
     """A null mood from Phase 6 is a verdict, not a gap (CLAUDE.md): the
     classifier declines where audio features can't support a label, and that

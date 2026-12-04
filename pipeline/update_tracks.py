@@ -256,12 +256,13 @@ def _enrichment_sources(row: dict) -> list[str]:
 # MBID may fill a blank but must not displace a dedicated lookup's answer.
 _FILL_ONLY_FIELDS: frozenset[str] = frozenset({"musicbrainz_id", "artist_mbid", "isrc"})
 
-# Phase 6 writes all four on every row it touches, so they move as one bundle:
-# tags, the source that produced them, and that source's confidence/distance
-# must never be mixed across sources. An explicit null in any of them means
-# "no value", not "this file lacked the field" — i.e. a verdict.
+# Phase 6 writes all of these on every row it touches, so they move as one
+# bundle never mixed across sources — per-tag provenance (#179) included. An
+# explicit null means "no value", not "this file lacked the field": a verdict.
+_MOOD_TAG_PROVENANCE_FIELDS = ("mood_tag_sources", "mood_tag_removed")
 _MOOD_BUNDLE_FIELDS: tuple[str, ...] = (
     "mood_tags", "mood_source", "mood_confidence", "mood_distance",
+    *_MOOD_TAG_PROVENANCE_FIELDS,
 )
 _AUTHORITATIVE_NULL_FIELDS: frozenset[str] = frozenset(_MOOD_BUNDLE_FIELDS)
 
@@ -286,8 +287,9 @@ def _merge_with_existing(new: dict, existing: dict | None) -> dict:
             if key in _AUTHORITATIVE_NULL_FIELDS:
                 merged[key] = None
             continue
-        if isinstance(new_value, (list, dict)) and len(new_value) == 0:
-            # Empty container from new never clears a populated existing one.
+        if (isinstance(new_value, (list, dict)) and len(new_value) == 0
+                and key not in _AUTHORITATIVE_NULL_FIELDS):
+            # Outside mood verdicts, an empty container never clears a populated one.
             if merged.get(key):
                 continue
         if key in _FILL_ONLY_FIELDS and merged.get(key):
@@ -299,8 +301,8 @@ def _merge_with_existing(new: dict, existing: dict | None) -> dict:
         if existing.get(field) is not None:
             merged[field] = existing[field]
 
-    # Mood is one provenance bundle — tags, source, confidence, and distance
-    # must all come from whichever side wins, never mixed across sources.
+    # Mood is one provenance bundle — the row-level fields and per-tag
+    # provenance must describe the winning tags, never mix across sources.
     # MOOD_SOURCE_RANK (pipeline/config.py) is the single trust order both this
     # module and resolve_identity consult; a tie favors the fresh row, matching
     # the "new wins by default" rule the loop above already applies.
@@ -328,6 +330,12 @@ def _merge_with_existing(new: dict, existing: dict | None) -> dict:
         if existing_wins:
             for field in _MOOD_BUNDLE_FIELDS:
                 merged[field] = existing.get(field)
+        else:
+            # The winning tags' provenance, even when new omits it: an absent key
+            # would otherwise keep existing's map, describing tags it no longer has.
+            # Phase 6 re-emits a recovered owner label with its provenance intact.
+            for field in _MOOD_TAG_PROVENANCE_FIELDS:
+                merged[field] = new.get(field)
 
     # playlists is derived from taste_profile.md by Phase 7, not hand-edited, so the
     # latest output always wins — preserving it strands tracks in sections the

@@ -25,6 +25,9 @@ function compile(name) {
 function realm() {
   const ctx = { React, console, Math, Object, Array, String, Number, JSON, Map, Set };
   ctx.window = ctx;
+  // Covers live in echarts-charts.jsx, which this realm doesn't load.
+  ctx.AlbumArt = () => null;
+  ctx.artSrc = () => null;
   vm.createContext(ctx);
   vm.runInContext(compile("charts.jsx"), ctx, { filename: "charts.jsx" });
   vm.runInContext(compile("explorer.jsx"), ctx, { filename: "explorer.jsx" });

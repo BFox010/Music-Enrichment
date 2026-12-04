@@ -1,3 +1,7 @@
+> **2026-12-04 update.** The centroid allowlist now cross-validates the same
+> training rows used by Phase 6. A mood needs precision of at least 0.45 and
+> lift of at least 1.5 over its base rate.
+
 > **Historical — the mechanism here is superseded; the evidence is not.**
 >
 > This ledger was written against a hand-kept `CENTROID_MOOD_TREATMENTS` list

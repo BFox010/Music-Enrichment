@@ -75,6 +75,8 @@ FIELD_DEFAULTS: dict[str, Any] = {
     # "track" / "album" / "artist": which entity lastfm_tags describe (#152).
     "lastfm_tags_source": None,
     "discogs_styles": [],
+    "discogs_genres": [],
+    "discogs_match_title": None,
     "itunes_genre": None,
     # Phase 4d artist-level backfill: the raw evidence, then its provenance.
     # None (absent source) on a row 4d examined and found nothing for; the whole
@@ -91,6 +93,8 @@ FIELD_DEFAULTS: dict[str, Any] = {
     "mood_confidence": None,
     # Nearest-centroid distance, so the UI can show fit. Centroid rows only.
     "mood_distance": None,
+    "mood_tag_sources": None,
+    "mood_tag_removed": None,
     # Every (artist_normalized, track_normalized) Phase 2 or 4e folded into this row.
     # scrobbles.jsonl is never rewritten; aggregation resolves old credits here.
     "identity_aliases": [],
@@ -246,6 +250,8 @@ class TrackV6:
     lastfm_tags: list[str] = field(default_factory=list)
     lastfm_tags_source: str | None = None
     discogs_styles: list[str] = field(default_factory=list)
+    discogs_genres: list[str] = field(default_factory=list)
+    discogs_match_title: str | None = None
     itunes_genre: str | None = None
     lastfm_listeners: int | None = None
     lastfm_playcount: int | None = None
@@ -253,6 +259,8 @@ class TrackV6:
     mood_source: str | None = None
     mood_confidence: str | None = None
     mood_distance: float | None = None
+    mood_tag_sources: dict[str, str] | None = None
+    mood_tag_removed: list[str] | None = None
     identity_aliases: list[list[str]] = field(default_factory=list)
     play_count: int = 0
     first_scrobbled: str | None = None

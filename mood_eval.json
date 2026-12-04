@@ -1,112 +1,106 @@
 {
   "per_mood": {
-    "Fast": {
-      "precision": 0.7895,
-      "recall": 0.3061,
-      "f1": 0.4412,
-      "support": 392
-    },
     "Moody": {
-      "precision": 0.4957,
-      "recall": 0.3034,
-      "f1": 0.3764,
-      "support": 379
-    },
-    "Slow": {
-      "precision": 0.3017,
-      "recall": 0.2997,
-      "f1": 0.3007,
-      "support": 297
+      "precision": 0.3061,
+      "recall": 0.2941,
+      "f1": 0.3,
+      "support": 51,
+      "base_rate": 0.1889,
+      "lift": 1.6206
     },
     "Heavy Bass": {
-      "precision": 0.2857,
-      "recall": 0.2911,
-      "f1": 0.2884,
-      "support": 213
+      "precision": 0.0822,
+      "recall": 0.2222,
+      "f1": 0.12,
+      "support": 27,
+      "base_rate": 0.1,
+      "lift": 0.8219
     },
     "Dance": {
-      "precision": 0.5167,
-      "recall": 0.2925,
-      "f1": 0.3735,
-      "support": 212
+      "precision": 0.3448,
+      "recall": 0.2941,
+      "f1": 0.3175,
+      "support": 34,
+      "base_rate": 0.1259,
+      "lift": 2.7383
     },
     "Sad": {
-      "precision": 0.141,
-      "recall": 0.2558,
-      "f1": 0.1818,
-      "support": 43
-    },
-    "Groove": {
-      "precision": 0.3628,
-      "recall": 0.2847,
-      "f1": 0.3191,
-      "support": 144
+      "precision": 0.0348,
+      "recall": 0.6364,
+      "f1": 0.066,
+      "support": 11,
+      "base_rate": 0.0407,
+      "lift": 0.8548
     },
     "Heartbreak": {
-      "precision": 0.1988,
-      "recall": 0.2946,
-      "f1": 0.2374,
-      "support": 112
+      "precision": 0.0714,
+      "recall": 0.8333,
+      "f1": 0.1316,
+      "support": 12,
+      "base_rate": 0.0444,
+      "lift": 1.6071
     },
     "Dark": {
-      "precision": 0.2081,
-      "recall": 0.3163,
-      "f1": 0.251,
-      "support": 98
+      "precision": 0.3061,
+      "recall": 0.2941,
+      "f1": 0.3,
+      "support": 51,
+      "base_rate": 0.1889,
+      "lift": 1.6206
     },
     "Love": {
-      "precision": 0.1615,
-      "recall": 0.3095,
-      "f1": 0.2122,
-      "support": 84
+      "precision": 0.2079,
+      "recall": 0.3443,
+      "f1": 0.2593,
+      "support": 61,
+      "base_rate": 0.2259,
+      "lift": 0.9203
     },
     "Hype": {
-      "precision": 0.2597,
-      "recall": 0.2941,
-      "f1": 0.2759,
-      "support": 68
-    },
-    "Uplifting": {
-      "precision": 0.3038,
-      "recall": 0.3,
-      "f1": 0.3019,
-      "support": 80
+      "precision": 0.0822,
+      "recall": 0.2222,
+      "f1": 0.12,
+      "support": 27,
+      "base_rate": 0.1,
+      "lift": 0.8219
     },
     "Happy": {
-      "precision": 0.1015,
-      "recall": 0.3077,
-      "f1": 0.1527,
-      "support": 65
+      "precision": 0.4375,
+      "recall": 0.2857,
+      "f1": 0.3457,
+      "support": 98,
+      "base_rate": 0.363,
+      "lift": 1.2054
     },
     "Sunny": {
-      "precision": 0.1609,
-      "recall": 0.3182,
-      "f1": 0.2137,
-      "support": 44
+      "precision": 0.4375,
+      "recall": 0.2857,
+      "f1": 0.3457,
+      "support": 98,
+      "base_rate": 0.363,
+      "lift": 1.2054
     }
   },
-  "macro_f1": 0.2804,
-  "exact_match": 0.0179,
-  "n": 838,
+  "macro_f1": 0.2306,
+  "exact_match": 0.0074,
+  "n": 270,
   "folds": 5,
   "seed": 7,
-  "allowlist": [
-    "Dance",
-    "Fast",
-    "Moody"
-  ],
+  "training_rows": 270,
+  "audit_sha256": "37153e7ea4f136e78cf3a78f31ffaeec27c1a6101a4c3f986918f80f76d55a0b",
+  "allowlist": [],
   "min_precision": 0.45,
+  "min_lift": 1.5,
   "withheld": [
+    "Dance",
     "Dark",
-    "Groove",
     "Happy",
     "Heartbreak",
     "Heavy Bass",
     "Hype",
     "Love",
+    "Moody",
     "Sad",
-    "Slow",
-    "Sunny",
-    "Uplifting"
+    "Sunny"
   ]
 }
