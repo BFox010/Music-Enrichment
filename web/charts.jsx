@@ -496,10 +496,9 @@ function AudioFeatureExtremes({ tracks, isInWindow = () => true, n = 100 }) {
 
 /* ── Mood distribution ── */
 function MoodBars({ items, max, activeKey, onPick }) {
-  /* Each bar splits the curated share (OWNER_MOOD_SOURCES in dashboard.jsx)
-     from the classifier-inferred share. The classifier may emit only the moods
-     it can predict, so those draw on one more source than the withheld ones;
-     without the split that asymmetry reads as a fact about your taste. */
+  /* Each bar splits the hand-labelled share (OWNER_MOOD_SOURCES) from the model
+     share (Claude or classifier). Model sources label at different rates and in
+     different vocabularies; unsplit, their habits read as facts about your taste. */
   const ref = useFlipRows(items.map((m) => m.key).join("|"));
   return (
     <div className="moods" ref={ref}>
@@ -516,7 +515,7 @@ function MoodBars({ items, max, activeKey, onPick }) {
             style={{ "--mood": moodColor(m.key) }}
             {...(onPick ? pressable(() => onPick(m.key), { pressed: activeKey === m.key }) : {})}
             title={`${m.key} — ${Math.round(m.value).toLocaleString()} plays`
-              + (inferred > 0 ? ` · ${inferredPct}% inferred by classifier` : " · all hand-labelled")}
+              + (inferred > 0 ? ` · ${inferredPct}% model-labelled (Claude or classifier)` : " · all hand-labelled")}
           >
             <span className="m-name">{m.key}</span>
             <div className="m-track">
