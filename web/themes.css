@@ -587,7 +587,7 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
 .td-sub { display: none; font-weight: 400; font-size: 12px; color: var(--muted-s); margin-top: 2px; cursor: pointer; }
 .td-year { font-family: var(--font-mono); color: var(--muted-s); font-variant-numeric: tabular-nums; }
 .td-plays { font-family: var(--font-mono); font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; text-align: right; }
-.cellmoods { display: flex; gap: 5px; flex-wrap: wrap; }
+.cellmoods { display: flex; gap: 5px; flex-wrap: nowrap; }
 .minimood { --chip-base: var(--panel-hi); font-size: 10.5px; padding: 2px 7px; border-radius: var(--radius-pill); white-space: nowrap; border: 1px solid var(--line-soft); }
 .mood-key { display: flex; flex-wrap: wrap; gap: 5px; }
 .covdots { display: inline-flex; gap: 4px; align-items: center; }
@@ -607,6 +607,67 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
 .msrc.audit { color: var(--good); background: color-mix(in oklab, var(--good) 14%, transparent); }
 .msrc.claude_batch { color: var(--accent); background: color-mix(in oklab, var(--accent) 14%, transparent); }
 .msrc.centroid { color: var(--warn); background: color-mix(in oklab, var(--warn) 14%, transparent); }
+
+/* Track explorer: story header, row anatomy, plays bar */
+.tx-hero { --season-c: var(--accent); padding: 28px 30px 22px; margin-bottom: 16px;
+  background: radial-gradient(110% 80% at 0% 0%, color-mix(in oklab, var(--accent) 20%, transparent), transparent 62%), var(--panel); }
+.tx-hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 320px); gap: 28px; align-items: center; }
+.tx-hero-text > * { animation: s-rise .6s cubic-bezier(.2,.7,.2,1) both; }
+.tx-hero-text > :nth-child(2) { animation-delay: 80ms; }
+.tx-hero-text > :nth-child(3) { animation-delay: 160ms; }
+.tx-hero .season-vibe { max-width: 560px; line-height: 1.5; }
+.tx-hero .season-vibe b { color: var(--text); }
+.tx-curve { margin: 0; }
+.tx-curve svg { width: 100%; height: auto; display: block; overflow: visible; }
+.tx-even { stroke: var(--line); stroke-dasharray: 3 4; }
+.tx-area { fill: url(#tx-fill); animation: tx-fade .9s .25s ease both; }
+.tx-line { fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linejoin: round;
+  stroke-dasharray: 1; stroke-dashoffset: 1; animation: tx-draw 1.1s cubic-bezier(.3,.7,.2,1) .1s forwards; }
+.tx-guide { fill: none; stroke: var(--accent-2); stroke-width: 1.2; stroke-dasharray: 3 3; animation: tx-fade .5s 1s ease both; }
+.tx-dot { fill: var(--accent-2); filter: drop-shadow(0 0 6px var(--accent-2)); animation: tx-pop .45s 1.05s cubic-bezier(.3,1.6,.5,1) both; transform-box: fill-box; transform-origin: center; }
+.tx-lbl { font-family: var(--font-mono); font-size: 9.5px; fill: var(--muted-s); }
+.tx-lbl-hi { fill: var(--accent-2); font-weight: 700; animation: tx-fade .5s 1.1s ease both; }
+@keyframes tx-draw { to { stroke-dashoffset: 0; } }
+@keyframes tx-fade { from { opacity: 0; } }
+@keyframes tx-pop { from { transform: scale(0); } }
+
+.td-rank { font-family: var(--font-mono); font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.tt-cell { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.tt-cell .album-art { border-radius: 6px; font-size: 14px; }
+.tt-text { display: flex; flex-direction: column; min-width: 0; }
+.tt-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.3; }
+.td-genre { color: var(--text-2); font-size: 12px; max-width: 170px; }
+.td-genre span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.td-none { color: var(--faint); font-size: 11px; }
+table.tracks td.col-artist { min-width: 120px; }
+.msrc.manual { color: var(--text-2); background: color-mix(in oklab, var(--text-2) 12%, transparent); }
+.td-data { display: inline-flex; align-items: center; gap: 8px; }
+.minimood.more { color: var(--muted-s); background: var(--panel-2); border-style: dashed; }
+.minimood.more-narrow, .msrc-narrow { display: none; }
+.cellmoods:not(.all) .minimood.m3 { display: none; }
+.cellmoods.all { flex-wrap: wrap; }
+button.minimood.more { appearance: none; font: inherit; font-size: 10.5px; cursor: pointer; }
+button.minimood.more:hover { color: var(--text); border-color: var(--faint-line); }
+.td-plays .pbar { display: block; width: 52px; height: 3px; margin: 5px 0 0 auto; border-radius: 2px; background: var(--track-bg); overflow: hidden; }
+.td-plays .pbar i { display: block; height: 100%; width: calc(var(--pw, 0) * 100%); min-width: 2px; border-radius: 2px;
+  background: linear-gradient(90deg, color-mix(in oklab, var(--accent) 55%, transparent), var(--accent)); transition: width .5s cubic-bezier(.2,.7,.2,1); }
+.legend-plays { padding-top: 6px; }
+.legend-plays .pbar { margin: 0; }
+table.tracks tbody tr { box-shadow: inset 2px 0 0 transparent; transition: background .12s, box-shadow .12s; }
+table.tracks tbody tr:hover, table.tracks tbody tr:focus-within { background: var(--panel-2); box-shadow: inset 2px 0 0 var(--accent); }
+table.tracks tbody tr:hover .td-rank { color: var(--accent); }
+.shuffle-btn svg { animation: tx-spin .5s cubic-bezier(.3,.7,.3,1); }
+@keyframes tx-spin { from { transform: rotate(-180deg) scale(.6); } }
+.fchip { animation: tx-chip .28s cubic-bezier(.3,1.4,.5,1) both; }
+@keyframes tx-chip { from { opacity: 0; transform: scale(.85); } }
+.fb-more { display: none; appearance: none; cursor: pointer; font-family: var(--font-body); font-size: 12px; font-weight: 600; color: var(--text-2);
+  background: var(--panel-2); border: var(--card-border); border-radius: var(--radius-pill); padding: 6px 12px; gap: 6px; align-items: center; }
+.fb-more b { font-size: 10.5px; min-width: 17px; padding: 1px 5px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); text-align: center; }
+.fb-more[aria-expanded="true"] { border-color: var(--accent); color: var(--text); }
+@media (prefers-reduced-motion: reduce) {
+  .tx-hero-text > *, .tx-area, .tx-guide, .tx-dot, .tx-lbl-hi, .shuffle-btn svg, .fchip { animation: none; }
+  .tx-line { animation: none; stroke-dashoffset: 0; }
+}
 
 /* ============================================================
    Dropzone overlay
@@ -638,6 +699,11 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
   .donut-wrap { flex-direction: column; align-items: flex-start; }
   .seg button { padding: 7px 11px; font-size: 12px; }
   .legend-item { grid-template-columns: 64px 1fr; }
+  .fb-more { display: inline-flex; }
+  .fb-controls:not(.open) { display: none; }
+  .tx-hero { padding: 22px 16px 16px; }
+  .tx-hero-grid { grid-template-columns: 1fr; gap: 14px; }
+  .tx-curve { max-width: 300px; }
 }
 @media (max-width: 480px) {
   .app  { padding: 14px 12px 64px; }
@@ -649,11 +715,22 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
   .slicer { gap: 10px; }
   .seg { width: 100%; flex-wrap: wrap; justify-content: stretch; }
   .seg button { flex: 1 1 auto; min-width: max-content; padding: 8px 12px; text-align: center; }
-  /* Genres, Year and Data are the first to go, and the artist moves under the
-     track name, so #, Track, Moods and Plays fit a phone without side-scrolling. */
+  /* Genres, Year, Data and # go, the artist moves under the track name and the mood source
+     joins the moods, so Track, Moods and Plays fit a phone without side-scrolling. */
   table.tracks .col-wide, table.tracks .col-artist { display: none; }
   table.tracks .td-sub { display: block; }
   table.tracks tbody td { padding: 9px 8px; }
+  table.tracks .col-rank, .cellmoods:not(.all) .minimood.m2, .minimood.more-wide { display: none; }
+  .cellmoods { flex-wrap: wrap; }
+  .msrc-narrow { display: inline-block; align-self: center; }
+  table.tracks thead th { padding: 10px 8px; letter-spacing: .04em; }
+  .card > div > .tablewrap { margin: 0 -8px; }
+  .minimood.more-narrow { display: inline-block; }
+  .tt-cell { gap: 9px; }
+  .tt-text > * { overflow-wrap: anywhere; }
+  .tt-cell { --art-size: 30px; }
+  .tt-cell .album-art { font-size: 12px; }
+  .td-plays .pbar { width: 30px; }
 }
 
 /* density (tweak) */

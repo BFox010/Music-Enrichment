@@ -891,3 +891,46 @@ function unwrapHours(hours) {
     return prev;
   });
 }
+
+/* Headline facts for the track explorer's rows; plays come from playOf (all-time or windowed).
+   half: fewest tracks that hold half the plays, holding halfPlays of them (0–1).
+   curve: [rank share, cumulative play share], always including the half point. */
+function tracksStory(rows, playOf, points = 48) {
+  const played = [];
+  for (const t of rows) { const p = playOf(t); if (p > 0) played.push({ t, p }); }
+  played.sort((a, b) => b.p - a.p);
+  const n = played.length;
+  let plays = 0;
+  const cum = [0];
+  for (const r of played) { plays += r.p; cum.push(plays); }
+  if (!plays) return null;
+  let half = 1;
+  while (cum[half] * 2 < plays) half++;
+  const dec = {};
+  let dated = 0;
+  for (const r of played) {
+    if (!r.t.release_year) continue;
+    const d = Math.floor(r.t.release_year / 10) * 10;
+    dec[d] = (dec[d] || 0) + r.p;
+    dated += r.p;
+  }
+  const topDec = Object.entries(dec).sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+  const steps = Math.min(points, n);
+  const ranks = new Set([half]);
+  for (let j = 0; j <= steps; j++) ranks.add(Math.round((j / steps) * n));
+  const curve = [...ranks].sort((a, b) => a - b).map((k) => [k / n, cum[k] / plays]);
+  const top = played[0];
+  return {
+    tracks: rows.length,
+    played: n,
+    plays,
+    artists: new Set(played.filter((r) => !r.t.artistMissing).map((r) => r.t.artist)).size,
+    half,
+    halfShare: half / n,
+    halfPlays: cum[half] / plays,
+    once: played.filter((r) => r.p === 1).length,
+    top: { track: top.t, plays: top.p, share: top.p / plays },
+    decade: topDec ? { decade: +topDec[0], share: topDec[1] / dated } : null,
+    curve,
+  };
+}
