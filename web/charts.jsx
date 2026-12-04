@@ -496,11 +496,9 @@ function AudioFeatureExtremes({ tracks, isInWindow = () => true, n = 100 }) {
 
 /* ── Mood distribution ── */
 function MoodBars({ items, max, activeKey, onPick }) {
-  /* Each bar splits the hand-labelled share (OWNER_MOOD_SOURCES in dashboard.jsx)
-     from the model-labelled share (Claude batch or the audio classifier). Model
-     sources label at different rates and in different vocabularies — the
-     classifier may emit only the moods it can predict, Claude usually gave three
-     — so without the split their habits read as facts about your taste. */
+  /* Each bar splits the hand-labelled share (OWNER_MOOD_SOURCES) from the model
+     share (Claude or classifier). Model sources label at different rates and in
+     different vocabularies; unsplit, their habits read as facts about your taste. */
   const ref = useFlipRows(items.map((m) => m.key).join("|"));
   return (
     <div className="moods" ref={ref}>

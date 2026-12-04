@@ -10,11 +10,9 @@ function topEntries(map, n) { return Object.entries(map).sort((a, b) => b[1] - a
 
 const ACCENT_OPTIONS = ["#f472b6", "#a78bfa", "#5b9dff", "#4ade80"];
 
-/* Sources the mood bars may present as hand-labelled: the owner's own labels
-   only. Deliberately narrower than MOOD_CURATED_MIN_RANK in pipeline/config.py,
-   which also counts claude_batch as curated for merge precedence. That ranking
-   decides which label survives a rerun; this set decides what the reader is
-   told a person chose, and a Claude batch is model output (#178). */
+/* Moods a person chose. Narrower than MOOD_CURATED_MIN_RANK (config.py), which
+   ranks claude_batch as curated for merge precedence; this set is what the reader
+   is told the owner labelled, and a Claude batch is model output (#178). */
 const OWNER_MOOD_SOURCES = new Set(["audit", "manual"]);
 
 const TIMEFRAMES = [
