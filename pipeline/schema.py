@@ -91,6 +91,8 @@ FIELD_DEFAULTS: dict[str, Any] = {
     "mood_confidence": None,
     # Nearest-centroid distance, so the UI can show fit. Centroid rows only.
     "mood_distance": None,
+    "mood_tag_sources": None,
+    "mood_tag_removed": None,
     # Every (artist_normalized, track_normalized) Phase 2 or 4e folded into this row.
     # scrobbles.jsonl is never rewritten; aggregation resolves old credits here.
     "identity_aliases": [],
@@ -253,6 +255,8 @@ class TrackV6:
     mood_source: str | None = None
     mood_confidence: str | None = None
     mood_distance: float | None = None
+    mood_tag_sources: dict[str, str] | None = None
+    mood_tag_removed: list[str] | None = None
     identity_aliases: list[list[str]] = field(default_factory=list)
     play_count: int = 0
     first_scrobbled: str | None = None
