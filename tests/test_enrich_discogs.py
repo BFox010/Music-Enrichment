@@ -6,7 +6,7 @@ enrich() against a stubbed client.
 
 from __future__ import annotations
 
-from pipeline.enrich_discogs import _extract_discogs_styles, _query_for_track
+from pipeline.enrich_discogs import _extract_discogs_match, _extract_discogs_styles, _query_for_track
 
 
 class TestExtractDiscogsStyles:
@@ -20,14 +20,30 @@ class TestExtractDiscogsStyles:
         }
         assert _extract_discogs_styles(response) == ["Conscious", "Boom Bap"]
 
-    def test_skips_results_without_styles(self) -> None:
+    def test_top_result_without_styles_does_not_fall_through(self) -> None:
         response = {
             "results": [
                 {"title": "no styles here", "genre": ["Rock"]},
                 {"title": "has styles", "style": ["Shoegaze", "Dream Pop"]},
             ]
         }
-        assert _extract_discogs_styles(response) == ["Shoegaze", "Dream Pop"]
+        assert _extract_discogs_styles(response) == []
+        assert _extract_discogs_match(response) == ([], ["Rock"], "no styles here")
+
+    def test_extracts_top_result_genres_and_title(self) -> None:
+        response = {"results": [
+            {"style": ["Soul"], "genre": ["Hip Hop", "Funk / Soul", "Hip Hop"],
+             "title": "Artist - Album"},
+            {"style": ["Live"], "genre": ["Rock"], "title": "Other"},
+        ]}
+        assert _extract_discogs_match(response) == (
+            ["Soul"], ["Hip Hop", "Funk / Soul"], "Artist - Album"
+        )
+
+    def test_empty_and_error_matches(self) -> None:
+        for response in ({}, {"results": []}, {"_error": "not_found"},
+                         {"_error": "auth_error"}, {"results": [None, {"genre": ["Rock"]}]}):
+            assert _extract_discogs_match(response) == ([], [], None)
 
     def test_dedupes_preserving_order(self) -> None:
         response = {"results": [{"style": ["House", "House", "Techno", "House"]}]}
@@ -166,8 +182,11 @@ class TestEnrichErrorsLeaveStylesAlone:
 
     def test_an_auth_error_keeps_existing_styles(self, monkeypatch, tmp_path) -> None:
         _, row = self._run(monkeypatch, tmp_path, {"_error": "auth_error"},
-                           {**self.ROW, "discogs_styles": ["Trip Hop"]})
+                           {**self.ROW, "discogs_styles": ["Trip Hop"],
+                            "discogs_genres": ["Electronic"], "discogs_match_title": "A - Al"})
         assert row["discogs_styles"] == ["Trip Hop"]
+        assert row["discogs_genres"] == ["Electronic"]
+        assert row["discogs_match_title"] == "A - Al"
 
     def test_a_checked_miss_writes_empty(self, monkeypatch, tmp_path) -> None:
         """``classify_empty`` turns ``{"results": []}`` into not_found; it must
@@ -175,4 +194,16 @@ class TestEnrichErrorsLeaveStylesAlone:
         stats, row = self._run(monkeypatch, tmp_path,
                                {"_error": "not_found", "_cached_at": 1.0}, dict(self.ROW))
         assert row["discogs_styles"] == []
+        assert row["discogs_genres"] == []
+        assert row["discogs_match_title"] is None
         assert stats["no_styles"] == 1 and stats["errors"] == 0
+
+    def test_match_writes_top_result_fields(self, monkeypatch, tmp_path) -> None:
+        response = {"results": [
+            {"title": "A - Al", "genre": ["Rock", "Rock"]},
+            {"title": "A - Live", "style": ["Live"]},
+        ]}
+        _, row = self._run(monkeypatch, tmp_path, response, dict(self.ROW))
+        assert row["discogs_styles"] == []
+        assert row["discogs_genres"] == ["Rock"]
+        assert row["discogs_match_title"] == "A - Al"

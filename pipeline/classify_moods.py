@@ -410,13 +410,19 @@ def _recover_owner_labels(tracks: list[dict]) -> dict[tuple[str, str], dict]:
     for t in tracks:
         source = t.get("mood_source")
         tags = t.get("mood_tags")
-        if source in OWNER_LABEL_SOURCES and tags:
+        # An owner removal can leave a manual row with no tags at all; that empty
+        # list is still the owner's verdict and must not fall through to Claude.
+        removed = t.get("mood_tag_removed")
+        if source in OWNER_LABEL_SOURCES and (tags or (source == "manual" and removed)):
             key = (t.get("artist_normalized") or "", t.get("track_normalized") or "")
             if key != ("", ""):
                 out[key] = {
-                    "mood_tags": list(tags),
+                    "mood_tags": list(tags or []),
                     "mood_source": source,
                     "mood_confidence": t.get("mood_confidence") or "high",
+                    # Per-tag provenance travels with the tags it describes (#179).
+                    "mood_tag_sources": t.get("mood_tag_sources"),
+                    "mood_tag_removed": removed,
                 }
     return out
 
@@ -449,6 +455,8 @@ def _apply_label(track: dict, label: dict) -> None:
     track["mood_source"] = label["mood_source"]
     track["mood_confidence"] = label["mood_confidence"]
     track["mood_distance"] = None
+    track["mood_tag_sources"] = label.get("mood_tag_sources")
+    track["mood_tag_removed"] = label.get("mood_tag_removed")
 
 
 # ── main classifier ──

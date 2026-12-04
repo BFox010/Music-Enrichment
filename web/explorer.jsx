@@ -1,5 +1,5 @@
 /* FilterBar + TrackTable */
-const { useState: useStateX, useMemo: useMemoX } = React;
+const { useState: useStateX, useMemo: useMemoX, useRef: useRefX, useLayoutEffect: useLayoutEffectX } = React;
 
 /* ── Active filter bar + slicers ── */
 const FB_KIND_LABEL = { genre: "genre", mood: "mood", tag: "tag", decade: "decade", artist: "artist", firstFrom: "heard ≥", firstTo: "heard ≤" };
@@ -13,6 +13,8 @@ function FilterBar({ filters, onRemove, onClear, sort, onSort, onToggle, onRange
     if (newThisYear) { onRange("firstFrom", ""); onRange("firstTo", ""); }
     else { onRange("firstFrom", String(curYear)); onRange("firstTo", String(curYear)); }
   };
+  const [more, setMore] = useStateX(false);
+  const ranged = ["decade", "firstFrom", "firstTo"].filter((k) => filters[k]).length;
   return (
     <div className="filterbar">
       <div className="fb-row">
@@ -29,6 +31,11 @@ function FilterBar({ filters, onRemove, onClear, sort, onSort, onToggle, onRange
           ))}
         </div>
         {entries.length > 0 && <button className="fb-clear" onClick={onClear}>Clear all</button>}
+        {(decadeList.length > 0 || yearList.length > 0) && (
+          <button className="fb-more" aria-expanded={more} aria-controls="fb-ranges" onClick={() => setMore(!more)}>
+            Decade &amp; year{ranged ? <b>{ranged}</b> : null}
+          </button>
+        )}
         <div className="fb-sort">
           <span className="fb-label">Sort</span>
           <select value={sort} onChange={(e) => onSort(e.target.value)} aria-label="Sort tracks">
@@ -48,7 +55,7 @@ function FilterBar({ filters, onRemove, onClear, sort, onSort, onToggle, onRange
         </div>
       </div>
       {(decadeList.length > 0 || yearList.length > 0) && (
-        <div className="fb-row fb-controls">
+        <div className={"fb-row fb-controls" + (more ? " open" : "")} id="fb-ranges">
           {decadeList.length > 0 && (
             <div className="fb-control">
               <span className="fb-label">Decade</span>
@@ -115,11 +122,143 @@ function CovDots({ track }) {
   );
 }
 
+/* ── Story header: who carries the plays in the rows on screen ── */
+const sharePct = (x) => (x < 0.01 ? "<1%" : Math.round(x * 100) + "%");
+
+function TracksStory({ rows, playOf, tfLabel, narrowed, onOpen }) {
+  const s = useMemoX(() => tracksStory(rows, playOf), [rows, playOf]);
+  if (!s) return null;
+  const pct = sharePct(s.halfShare);
+  const t = s.top.track;
+  const head = s.played < 4
+    ? `${s.played} track${s.played === 1 ? "" : "s"} played`
+    : `${s.half.toLocaleString()} ${s.half === 1 ? "song carries" : "songs carry"} half the plays`;
+  const title = onOpen && t.cid
+    ? <b className="linkish" {...pressable(() => onOpen({ kind: "track", id: t.cid, title: t.track, artist: t.artist, album: t.album, artwork: t.art }), { label: "Open history for " + t.track })}>{t.track}</b>
+    : <b>{t.track}</b>;
+  return (
+    <section className="block card tx-hero">
+      <div className="tx-hero-grid">
+        <div className="tx-hero-text">
+          <span className="season-kicker">{narrowed ? "These tracks" : "Your tracks"} · {tfLabel}</span>
+          <h2 className="season-headline">{head}</h2>
+          <p className="season-vibe">
+            {s.played >= 4 && <>That's the top {pct === "<1%" ? "less than 1%" : pct} of the {s.played.toLocaleString()} you played. </>}
+            {title} by {t.artist} leads with {s.top.plays.toLocaleString()} play{s.top.plays === 1 ? "" : "s"}.
+          </p>
+        </div>
+        {s.played >= 4 && <TailCurve key={s.plays + ":" + s.played} curve={s.curve} half={s.halfShare} halfPlays={s.halfPlays} pct={pct} />}
+      </div>
+      <div className="sstats">
+        <SeasonStat value={s.plays} label="plays" note={s.artists ? `across ${s.artists.toLocaleString()} artist${s.artists === 1 ? "" : "s"}` : "artist unknown"} />
+        <SeasonStat value={s.played} label="tracks played" note={s.played < s.tracks ? `of ${s.tracks.toLocaleString()} listed` : narrowed ? "all that match" : "your whole library"} />
+        <SeasonStat value={s.once} label="heard just once" note={`${Math.round((s.once / s.played) * 100)}% of tracks played`} />
+        {s.decade && (
+          <div className="sstat">
+            <span className="sstat-val num">{s.decade.decade}s</span>
+            <span className="sstat-label">top release decade</span>
+            <span className="sstat-note">{Math.round(s.decade.share * 100)}% of plays with a year</span>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/* Cumulative share of plays against tracks ranked by plays; the marker sits on the curve at the
+   first rank that reaches half the plays. SVG units: the plot spans x 0–W, y 0–H, top is 100%. */
+function TailCurve({ curve, half, halfPlays, pct }) {
+  const W = 260, H = 130;
+  const pts = curve.map(([x, y]) => `${(x * W).toFixed(1)},${((1 - y) * H).toFixed(1)}`);
+  const line = "M" + pts.join("L");
+  const hx = half * W, hy = (1 - halfPlays) * H;
+  return (
+    <figure className="tx-curve">
+      <svg viewBox={`-34 -8 ${W + 44} ${H + 30}`} role="img" aria-label={`Share of plays by track rank: the top ${pct === "<1%" ? "less than 1%" : pct} of tracks hold half the plays`}>
+        <defs>
+          <linearGradient id="tx-fill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="var(--accent)" stopOpacity=".38" />
+            <stop offset="1" stopColor="var(--accent)" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <line className="tx-even" x1="0" y1={H} x2={W} y2="0" />
+        <path className="tx-area" d={line + `L${W},${H}L0,${H}Z`} />
+        <path className="tx-line" d={line} pathLength="1" />
+        <path className="tx-guide" d={`M0,${hy}H${hx}V${H}`} />
+        <circle className="tx-dot" cx={hx} cy={hy} r="4.5" />
+        <text className="tx-lbl" x="-6" y={hy + 3} textAnchor="end">{Math.round(halfPlays * 100)}%</text>
+        {hy > 18 && <text className="tx-lbl" x="-6" y="4" textAnchor="end">100%</text>}
+        <text className="tx-lbl tx-lbl-hi" x={hx + 8} y={H - 6}>top {pct}</text>
+        <text className="tx-lbl" x={W} y={H + 16} textAnchor="end">tracks, most played first →</text>
+      </svg>
+    </figure>
+  );
+}
+
+/* FLIP for table rows. Measured: rows within a screen of the viewport, before and after; rows that
+   end up on screen glide from where they were, or fade in when they come from further away. A hidden
+   page (display:none, no offsetParent) does nothing. */
+function rowsNearView(tbody) {
+  if (!tbody || !tbody.offsetParent || (window.MOTION && window.MOTION.reduced)) return null;
+  const vh = window.innerHeight;
+  const out = [];
+  for (const el of tbody.children) {
+    const r = el.getBoundingClientRect();
+    if (r.top > 2 * vh) break;
+    if (r.bottom >= -vh) out.push([el, r.top, r.bottom]);
+  }
+  return out;
+}
+
+function captureRows(tbody) {
+  const rows = rowsNearView(tbody);
+  return rows && new Map(rows.map(([el, top]) => [el.dataset.flipKey, top]));
+}
+
+function flipRows(tbody, prev) {
+  if (!prev) return;
+  const rows = rowsNearView(tbody);
+  if (!rows) return;
+  const vh = window.innerHeight;
+  let entered = 0;
+  for (const [el, top, bottom] of rows) {
+    for (const a of el.getAnimations()) if (a.id === "flip") a.cancel();
+    if (bottom < 0 || top > vh) continue;
+    const before = prev.get(el.dataset.flipKey);
+    const dy = before != null ? before - top : null;
+    let anim;
+    if (dy == null || Math.abs(dy) > vh) {
+      anim = el.animate([{ opacity: 0, translate: "0 8px" }, { opacity: 1, translate: "0 0" }],
+        { duration: 320, delay: Math.min(entered++, 14) * 22, easing: "cubic-bezier(.2,.7,.2,1)", fill: "backwards" });
+    } else if (Math.abs(dy) >= 0.5) {
+      anim = el.animate([{ translate: `0 ${dy.toFixed(1)}px` }, { translate: "0 0" }],
+        { duration: 380, easing: "cubic-bezier(.2,.7,.2,1)" });
+    }
+    if (anim) anim.id = "flip";
+  }
+}
+
 /* ── Track explorer table ── */
 function TrackTable({ rows, sort, onSort, onPickArtist, playOf, timeframe, onOpen }) {
   const [limit, setLimit] = useStateX(60);
+  const [moodsOpen, setMoodsOpen] = useStateX(() => new Set());
+  const toggleMoods = (i) => setMoodsOpen((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; });
   const shown = rows.slice(0, limit);
   const pf = playOf || ((t) => t.play);
+  const maxPlay = useMemoX(() => rows.reduce((m, t) => Math.max(m, pf(t)), 0), [rows, pf]);
+
+  // Rows are measured before React moves them, then glide in the layout effect.
+  const bodyRef = useRefX(null);
+  const rects = useRefX(null);
+  const sig = shown.map((t) => t.i).join(",");
+  const lastSig = useRefX(sig);
+  if (sig !== lastSig.current) rects.current = captureRows(bodyRef.current);
+  useLayoutEffectX(() => {
+    if (sig === lastSig.current) return;
+    lastSig.current = sig;
+    flipRows(bodyRef.current, rects.current);
+    rects.current = null;
+  });
 
   const th = (key, label, cls) => {
     const active = sort.startsWith(key);
@@ -139,29 +278,33 @@ function TrackTable({ rows, sort, onSort, onPickArtist, playOf, timeframe, onOpe
         <table className="tracks">
           <thead>
             <tr>
-              <th style={{ width: 34 }} className="r">#</th>
+              <th style={{ width: 34 }} className="r col-rank">#</th>
               {th("track", "Track")}
               {th("artist", "Artist", "col-artist")}
               <th>Moods</th>
               <th className="col-wide">Genres</th>
               {th("year", "Year", "r col-wide")}
-              <th className="r col-wide" title="Coverage: Last.fm · MusicBrainz · Discogs · Audio · Apple · Mood">Data</th>
+              <th className="r col-wide" title="Mood source, then coverage: Last.fm · MusicBrainz · Discogs · Audio · Apple · Mood">Data</th>
               {th("plays", "Plays", "r")}
             </tr>
           </thead>
-          <tbody>
+          <tbody ref={bodyRef}>
             {shown.map((t, i) => (
-              <tr key={t.i}>
-                <td className="td-year r">{i + 1}</td>
+              <tr key={t.i} data-flip-key={t.i}>
+                <td className="td-rank r col-rank">{i + 1}</td>
                 <td className="td-track">
-                  {onOpen && t.cid
-                    ? <span className="linkish" {...pressable(() => onOpen({ kind: "track", id: t.cid, title: t.track, artist: t.artist, album: t.album, artwork: t.art }), { label: "Open history for " + t.track })}>{t.track}</span>
-                    : t.track}
-                  {t.mood_source && <> <span className={"msrc " + t.mood_source}>{t.mood_source === "claude_batch" ? "claude" : t.mood_source}</span></>}
-                  <span className="td-sub" {...pressable((e) => {
-                    e.stopPropagation();
-                    onPickArtist(t.artist);
-                  }, { label: "Filter by " + t.artist })}>{t.artist}</span>
+                  <div className="tt-cell">
+                    <AlbumArt album={t.album || t.track} src={t.art || artSrc(t.artist, t.track)} size={36} />
+                    <div className="tt-text">
+                      {onOpen && t.cid
+                        ? <span className="tt-title linkish" {...pressable(() => onOpen({ kind: "track", id: t.cid, title: t.track, artist: t.artist, album: t.album, artwork: t.art }), { label: "Open history for " + t.track })}>{t.track}</span>
+                        : <span className="tt-title">{t.track}</span>}
+                      <span className="td-sub" {...pressable((e) => {
+                        e.stopPropagation();
+                        onPickArtist(t.artist);
+                      }, { label: "Filter by " + t.artist })}>{t.artist}</span>
+                    </div>
+                  </div>
                 </td>
                 {/* The span takes focus so the cell keeps its role. Don't give it an
                     onClick too: the click bubbles to the cell and toggles twice. */}
@@ -169,15 +312,30 @@ function TrackTable({ rows, sort, onSort, onPickArtist, playOf, timeframe, onOpe
                   <span {...pressable(() => onPickArtist(t.artist), { label: "Filter by " + t.artist })} onClick={undefined}>{t.artist}</span>
                 </td>
                 <td>
-                  <div className="cellmoods">
-                    {(t.moods || []).slice(0, 3).map((m) => <span className="minimood" key={m} style={{ "--mood": moodColor(m) }}>{m}</span>)}
-                    {(!t.moods || t.moods.length === 0) && <span style={{ color: "var(--faint)", fontSize: 11 }}>—</span>}
+                  <div className={"cellmoods" + (moodsOpen.has(t.i) ? " all" : "")}>
+                    {/* Two chips, or one on a phone, until "+N" opens the rest; each width has its own "+N". */}
+                    {(t.moods || []).map((m, k) => <span className={"minimood" + (k === 1 ? " m2" : k > 1 ? " m3" : "")} key={m} style={{ "--mood": moodColor(m) }}>{m}</span>)}
+                    {t.moods && t.moods.length > 1 && [["more-wide", 2], ["more-narrow", 1]].map(([cls, at]) => t.moods.length > at && (
+                      <button key={cls} className={"minimood more " + cls} aria-expanded={moodsOpen.has(t.i)} onClick={() => toggleMoods(t.i)}
+                        aria-label={moodsOpen.has(t.i) ? "Show fewer moods" : "Show " + (t.moods.length - at) + " more moods: " + t.moods.slice(at).join(", ")}>
+                        {moodsOpen.has(t.i) ? "−" : "+" + (t.moods.length - at)}
+                      </button>
+                    ))}
+                    {t.mood_source && <span className={"msrc msrc-narrow " + t.mood_source}>{t.mood_source === "claude_batch" ? "claude" : t.mood_source}</span>}
+                    {(!t.moods || t.moods.length === 0) && <span className="td-none">—</span>}
                   </div>
                 </td>
-                <td className="td-artist col-wide" style={{ fontSize: 12 }}>{(t.genres || []).slice(0, 2).join(", ")}</td>
+                <td className="td-genre col-wide"><span title={(t.genres || []).join(", ")}>{(t.genres || []).slice(0, 2).join(", ")}</span></td>
                 <td className="td-year r col-wide">{t.release_year || "—"}</td>
-                <td className="r col-wide"><CovDots track={t} /></td>
-                <td className="td-plays">{pf(t)}</td>
+                <td className="r col-wide">
+                  <span className="td-data">
+                    {t.mood_source && <span className={"msrc " + t.mood_source}>{t.mood_source === "claude_batch" ? "claude" : t.mood_source}</span>}
+                    <CovDots track={t} />
+                  </span>
+                </td>
+                <td className="td-plays" style={{ "--pw": maxPlay ? pf(t) / maxPlay : 0 }}>
+                  {pf(t)}<span className="pbar" aria-hidden="true">{pf(t) > 0 && <i />}</span>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -199,4 +357,4 @@ function TrackTable({ rows, sort, onSort, onPickArtist, playOf, timeframe, onOpe
   );
 }
 
-Object.assign(window, { COV_SOURCES, CovDots, FilterBar, TrackTable });
+Object.assign(window, { COV_SOURCES, CovDots, FilterBar, TrackTable, TracksStory });
