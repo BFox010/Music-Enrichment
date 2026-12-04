@@ -7,8 +7,9 @@
 
    Two guards: each mood has its own calibrated radius (judged in absolute terms,
    not ranked against the others), and a mood is emitted only if cross-validation
-   says the features can predict it (``pipeline.evaluate_moods``). Most of the 14
-   cannot be — those stay blank rather than guessed.
+   on this same training join says the features can predict it — precision and
+   lift over the mood's base rate (``pipeline.evaluate_moods``, #180). Moods that
+   cannot be stay blank rather than guessed; today that is all of them.
 
 2. **Claude batch (manual).** Tracks beyond the confidence threshold go to
    ``inputs/claude_mood_batch.jsonl``; owner runs them through Claude.ai and
@@ -25,6 +26,8 @@ Usage:
 from __future__ import annotations
 
 import csv
+import hashlib
+import io
 import json
 import math
 import sys
@@ -270,14 +273,18 @@ def load_audit(path: Path) -> list[dict]:
     artist | artist name(s) | artist name; track | track name | title | name;
     mood_tags | moods | mood | mood_classifiers.
     """
-    if not path.exists():
-        return []
-    with open(path, "r", encoding="utf-8-sig", newline="") as fh:
-        reader = csv.DictReader(fh)
-        rows = list(reader)
+    return load_audit_with_fingerprint(path)[0]
+
+
+def load_audit_with_fingerprint(path: Path) -> tuple[list[dict], str | None]:
+    """Read labels and hash the same bytes so an audit edit cannot split them."""
+    try:
+        contents = path.read_bytes()
+    except FileNotFoundError:
+        return [], None
 
     out: list[dict] = []
-    for row in rows:
+    for row in csv.DictReader(io.StringIO(contents.decode("utf-8-sig"), newline="")):
         keys_lower = {k.lower().strip(): k for k in row.keys()}
         artist = (
             row.get(keys_lower.get("artist", ""), "")
@@ -305,7 +312,7 @@ def load_audit(path: Path) -> list[dict]:
             "track_normalized": normalize_track(track),
             "mood_tags": _split_moods(moods_raw),
         })
-    return out
+    return out, hashlib.sha256(contents).hexdigest()
 
 
 # ── claude batch I/O ──
@@ -420,6 +427,29 @@ def _recover_owner_labels(tracks: list[dict]) -> dict[tuple[str, str], dict]:
     return out
 
 
+def build_training(audit_rows: list[dict], tracks: list[dict]) -> list[tuple[list[str], dict]]:
+    # Only ``audit`` is ground truth. claude_batch rows are model output; training
+    # on them teaches the centroid to imitate another classifier, not the owner.
+    track_index = {(t["artist_normalized"], t["track_normalized"]): t for t in tracks}
+    training: list[tuple[list[str], dict]] = []
+    for audit in audit_rows:
+        key = (audit["artist_normalized"], audit["track_normalized"])
+        track = track_index.get(key)
+        if track and track.get("audio_features"):
+            training.append((audit["mood_tags"], track["audio_features"]))
+    if not training:
+        recovered = _recover_owner_labels(tracks)
+        for key, label in recovered.items():
+            if label["mood_source"] != "audit":
+                continue
+            track = track_index.get(key)
+            if track and track.get("audio_features"):
+                training.append((label["mood_tags"], track["audio_features"]))
+        if recovered:
+            log.info("Training rebuilt from persisted owner labels")
+    return training
+
+
 def _apply_label(track: dict, label: dict) -> None:
     track["mood_tags"] = label["mood_tags"]
     track["mood_source"] = label["mood_source"]
@@ -507,7 +537,7 @@ def classify(
     have_features = sum(1 for t in tracks if t.get("audio_features"))
     log.info("Tracks with audio features: %d", have_features)
 
-    audit_rows = load_audit(audit_path) if audit_path.exists() else []
+    audit_rows, audit_sha256 = load_audit_with_fingerprint(audit_path)
     log.info("Audit rows loaded: %d", len(audit_rows))
 
     # Owner labels already on the tracks file. Without this, a run with no audit
@@ -526,23 +556,7 @@ def classify(
              stats["tempo"]["mean"], stats["tempo"]["std"],
              stats["loudness"]["mean"], stats["loudness"]["std"])
 
-    # Only ``audit`` is ground truth. claude_batch rows are model output; training
-    # on them teaches the centroid to imitate another classifier, not the owner.
-    track_index = {(t["artist_normalized"], t["track_normalized"]): t for t in tracks}
-    training: list[tuple[list[str], dict]] = []
-    for audit in audit_rows:
-        key = (audit["artist_normalized"], audit["track_normalized"])
-        track = track_index.get(key)
-        if track and track.get("audio_features"):
-            training.append((audit["mood_tags"], track["audio_features"]))
-    if not training and recovered:
-        for key, label in recovered.items():
-            if label["mood_source"] != "audit":
-                continue
-            track = track_index.get(key)
-            if track and track.get("audio_features"):
-                training.append((label["mood_tags"], track["audio_features"]))
-        log.info("Training rebuilt from persisted owner labels")
+    training = build_training(audit_rows, tracks)
     log.info("Training rows (audit ∩ have_features): %d", len(training))
 
     centroids = compute_centroids(training, stats) if training else {}
@@ -560,14 +574,18 @@ def classify(
             ", ".join(f"{m}={d:.2f}" for m, d in sorted(thresholds.items())),
         )
 
-    # Which moods the centroid may emit. Gated on cross-validated *precision*
-    # (pipeline.evaluate_moods), so it is measured, not a hand-maintained list.
-    # No report yet ⇒ no gating, so a fresh clone still classifies.
-    from pipeline.evaluate_moods import cross_validate, derive_allowlist, load_report
+    # Measure precision and lift so the allowlist follows evidence from this training set.
+    from pipeline.evaluate_moods import MOOD_EVAL_PATH, cross_validate, derive_allowlist, load_report
 
-    report = load_report()
+    report = load_report(REPO_ROOT / MOOD_EVAL_PATH.name)
+    if report and (
+        report.get("training_rows") != len(training)
+        or report.get("audit_sha256", "") != audit_sha256
+    ):
+        log.warning("mood_eval.json is stale — audit fingerprint or training row count changed")
+        report = {}
     if not report.get("per_mood") and training:
-        log.info("No mood_eval.json — cross-validating inline to derive allowlist")
+        log.info("Cross-validating inline to derive allowlist")
         report = cross_validate(training, stats)
     allowed_moods = derive_allowlist(report) if report.get("per_mood") else None
     if allowed_moods is not None:
