@@ -1,10 +1,11 @@
 """Mood classifier evaluation — measures what the audio features can actually infer.
 
 Answers "for which moods can audio features reproduce the owner's judgement at
-all?" by k-fold cross-validation over the audit-labeled tracks, and derives the
-allowlist the centroid path is permitted to emit. Current numbers live in
-``mood_eval.json`` — nothing here hard-codes which moods pass. Semantic moods
-(Happy, Sad, Love) don't clear the bar; don't reintroduce a hand-maintained list.
+all?" by k-fold cross-validation over the exact training join Phase 6 uses
+(``classify_moods.build_training``), and derives the allowlist the centroid path
+is permitted to emit. Current numbers live in ``mood_eval.json`` — nothing here
+hard-codes which moods pass; don't reintroduce a hand-maintained list. The report
+is fingerprinted to its audit file so Phase 6 can tell when it has gone stale.
 
 Usage:
     python -m pipeline.evaluate_moods
@@ -16,9 +17,10 @@ import json
 import sys
 from collections import Counter
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from pipeline.config import (
+    MOOD_AUDIT_FILENAME,
     MOOD_CATEGORIES,
     REPO_ROOT,
     TRACKS_PATH,
@@ -32,11 +34,13 @@ log = get_logger(__name__)
 # invisibly at import time.
 MOOD_EVAL_PATH: Path = REPO_ROOT / "mood_eval.json"
 
-# The centroid may emit a mood only if its cross-validated *precision* clears this.
 # Precision, not F1: a false tag is a wrong statement shown as fact, a missing one
-# an honest gap the labeling queue can fill. 0.45 sits in a natural gap in the
-# measured spread (see mood_eval.json).
+# an honest gap the labeling queue can fill.
 ALLOWLIST_MIN_PRECISION: float = 0.45
+
+# A precision bar alone admits common moods at chance: a mood on 40% of tracks
+# scores ~0.40 by guessing it everywhere. Lift is precision over base rate.
+ALLOWLIST_MIN_LIFT: float = 1.5
 
 # Folds and seed are fixed so the report is reproducible across runs; a shifting
 # allowlist would make pipeline output non-deterministic.
@@ -125,6 +129,8 @@ def cross_validate(
         if not support:
             continue
         precision = tp[mood] / (tp[mood] + fp[mood]) if (tp[mood] + fp[mood]) else 0.0
+        base_rate = support / n
+        lift = precision / base_rate if base_rate else 0.0
         recall = tp[mood] / support
         f1 = (
             2 * precision * recall / (precision + recall)
@@ -136,6 +142,8 @@ def cross_validate(
             "recall": round(recall, 4),
             "f1": round(f1, 4),
             "support": support,
+            "base_rate": round(base_rate, 4),
+            "lift": round(lift, 4),
         }
 
     macro_f1 = (
@@ -152,9 +160,12 @@ def cross_validate(
 
 
 def derive_allowlist(
-    report: dict[str, Any], *, min_precision: float = ALLOWLIST_MIN_PRECISION
+    report: dict[str, Any],
+    *,
+    min_precision: float = ALLOWLIST_MIN_PRECISION,
+    min_lift: float = ALLOWLIST_MIN_LIFT,
 ) -> frozenset[str]:
-    """Moods the centroid path may emit — those clearing ``min_precision``.
+    """Moods clearing both ``min_precision`` and ``min_lift``.
 
     A mood the features cannot infer is better left blank than guessed: an empty
     mood is an honest gap, while a guessed one is presented to the reader as
@@ -164,7 +175,9 @@ def derive_allowlist(
     return frozenset(
         mood
         for mood, m in per_mood.items()
-        if m.get("precision", 0.0) >= min_precision and mood in MOOD_CATEGORIES
+        if m.get("precision", 0.0) >= min_precision
+        and m.get("lift", 0.0) >= min_lift
+        and mood in MOOD_CATEGORIES
     )
 
 
@@ -180,32 +193,20 @@ def load_report(path: Path = MOOD_EVAL_PATH) -> dict[str, Any]:
         return {}
 
 
-def _training_from_tracks(tracks: Iterable[dict]) -> list[tuple[list[str], dict]]:
-    """Owner-labeled rows that also carry audio features.
-
-    Only ``mood_source == "audit"`` counts as ground truth — claude_batch rows
-    are themselves model output, so scoring against them would measure agreement
-    between two classifiers rather than fidelity to the owner.
-    """
-    return [
-        (t["mood_tags"], t["audio_features"])
-        for t in tracks
-        if t.get("mood_source") == "audit"
-        and t.get("audio_features")
-        and t.get("mood_tags")
-    ]
-
-
 def evaluate(
     tracks_path: Path = TRACKS_PATH,
     output_path: Path = MOOD_EVAL_PATH,
     run_log_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Cross-validate against the current tracks file and write the report."""
+    """Cross-validate the classifier's training rows and write the report."""
     configure_logging(run_log_path)
     log.info("=== Mood classifier evaluation ===")
 
-    from pipeline.classify_moods import compute_global_stats
+    from pipeline.classify_moods import (
+        build_training,
+        compute_global_stats,
+        load_audit_with_fingerprint,
+    )
 
     if not tracks_path.exists():
         raise FileNotFoundError(f"No tracks file at {tracks_path}")
@@ -220,13 +221,17 @@ def evaluate(
     stats = compute_global_stats(
         [t["audio_features"] for t in tracks if t.get("audio_features")]
     )
-    training = _training_from_tracks(tracks)
+    audit_rows, audit_sha256 = load_audit_with_fingerprint(REPO_ROOT / MOOD_AUDIT_FILENAME)
+    training = build_training(audit_rows, tracks)
     log.info("Owner-labeled training rows with features: %d", len(training))
 
     report = cross_validate(training, stats)
+    report["training_rows"] = len(training)
+    report["audit_sha256"] = audit_sha256
     allowed = derive_allowlist(report)
     report["allowlist"] = sorted(allowed)
     report["min_precision"] = ALLOWLIST_MIN_PRECISION
+    report["min_lift"] = ALLOWLIST_MIN_LIFT
     report["withheld"] = sorted(set(report.get("per_mood", {})) - allowed)
 
     with open(output_path, "w", encoding="utf-8", newline="\n") as fh:
