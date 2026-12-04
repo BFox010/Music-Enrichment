@@ -626,3 +626,45 @@ test("unwrapHours steps the short way and skips unknown years", () => {
   assert.deepEqual(unwrapHours([22, 23.5, 1, null, 2]), [22, 23.5, 25, null, 26]);
   assert.equal(routineShift([{ year: 2020, mean_hour: 16 }, { year: 2021, mean_hour: null }]), null);
 });
+
+test("tracksStory: half the plays, once-heard, top decade, curve ends", () => {
+  const rows = [
+    { artist: "A", track: "t1", release_year: 2014, play: 10 },
+    { artist: "A", track: "t2", release_year: 2016, play: 6 },
+    { artist: "B", track: "t3", release_year: 1999, play: 2 },
+    { artist: "C", track: "t4", release_year: null, play: 1 },
+    { artist: "D", track: "t5", release_year: 2001, play: 1 },
+    { artist: "E", track: "t6", release_year: 2002, play: 0 },
+  ];
+  const s = tracksStory(rows, (t) => t.play);
+  assert.equal(s.tracks, 6);
+  assert.equal(s.played, 5);
+  assert.equal(s.plays, 20);
+  assert.equal(s.artists, 4);
+  assert.equal(s.half, 1);
+  assert.equal(s.once, 2);
+  assert.equal(s.top.track.track, "t1");
+  assert.equal(s.top.share, 0.5);
+  assert.equal(s.decade.decade, 2010);
+  assert.equal(s.decade.share, 16 / 19);
+  assert.equal(s.halfPlays, 0.5);
+  assert.deepEqual(s.curve[0], [0, 0]);
+  assert.deepEqual(s.curve[s.curve.length - 1], [1, 1]);
+});
+
+test("tracksStory: half needs more than one track when plays are even", () => {
+  const rows = [1, 2, 3, 4].map((i) => ({ artist: "A", track: "t" + i, play: 3 }));
+  const s = tracksStory(rows, (t) => t.play);
+  assert.equal(s.half, 2);
+  assert.equal(s.decade, null);
+  assert.equal(tracksStory(rows, () => 0), null);
+});
+
+test("tracksStory: the half point is on the curve, and unknown artists aren't counted", () => {
+  const rows = [10, 1, 1, 1].map((p, i) => ({ artist: i ? "Unknown" : "A", artistMissing: i > 0, track: "t" + i, play: p }));
+  const s = tracksStory(rows, (t) => t.play, 2);
+  assert.equal(s.half, 1);
+  assert.equal(s.halfPlays, 10 / 13);
+  assert.ok(s.curve.some(([x, y]) => x === 0.25 && y === 10 / 13));
+  assert.equal(s.artists, 1);
+});

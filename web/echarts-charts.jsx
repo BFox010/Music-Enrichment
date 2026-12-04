@@ -1388,7 +1388,7 @@ function AlbumCover({ album, src, size }) {
   const hue = _albumHue(album || "");
   const fallback = { background: `linear-gradient(135deg, hsl(${hue} 52% 44%), hsl(${(hue + 42) % 360} 50% 28%))` };
   return (
-    <span className="album-art" style={{ ...fallback, width: size, height: size }} aria-hidden="true">
+    <span className="album-art" style={{ ...fallback, width: `var(--art-size, ${size}px)`, height: `var(--art-size, ${size}px)` }} aria-hidden="true">
       {src && !failed
         ? <img src={src} alt="" loading="lazy" decoding="async" width={size} height={size} referrerPolicy="no-referrer" onError={() => setFailed(true)} />
         : (album || "?").charAt(0).toUpperCase()}
