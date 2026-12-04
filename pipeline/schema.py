@@ -75,6 +75,8 @@ FIELD_DEFAULTS: dict[str, Any] = {
     # "track" / "album" / "artist": which entity lastfm_tags describe (#152).
     "lastfm_tags_source": None,
     "discogs_styles": [],
+    "discogs_genres": [],
+    "discogs_match_title": None,
     "itunes_genre": None,
     # Phase 4d artist-level backfill: the raw evidence, then its provenance.
     # None (absent source) on a row 4d examined and found nothing for; the whole
@@ -246,6 +248,8 @@ class TrackV6:
     lastfm_tags: list[str] = field(default_factory=list)
     lastfm_tags_source: str | None = None
     discogs_styles: list[str] = field(default_factory=list)
+    discogs_genres: list[str] = field(default_factory=list)
+    discogs_match_title: str | None = None
     itunes_genre: str | None = None
     lastfm_listeners: int | None = None
     lastfm_playcount: int | None = None
