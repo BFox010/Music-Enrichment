@@ -1658,7 +1658,13 @@ function TagConstellation({ active, refreshVersion = 0, win = "" }) {
             <span className="card-meta">force graph</span>
           </div>
         </div>
-        <p style={cardDesc}>Bigger = more tracks. Links = shared tracks.</p>
+        <p style={cardDesc}>
+          Each tag gets a full count per play. Links count plays with both tags.
+          {field === "lastfm_tags" && " The graph excludes artist-level tags."}
+          {!loading && graph?.field === field && graph.coverage &&
+            " " + unlabelledPlays(graph.coverage.plays, graph.coverage.tagged_plays,
+              field === "mood_tags" ? "mood" : field === "lastfm_tags" ? "Last.fm genre" : "style")}
+        </p>
         <div className="echart-wrap tall" ref={elRef} style={{ display: loading || !graph?.nodes?.length ? "none" : "block" }} />
         {loading && <ChartLoading height={560} />}
         {!loading && !graph?.nodes?.length && <div className="empty">No connected tags in this timeframe</div>}
@@ -2282,16 +2288,26 @@ function MoodCompass({ data, season, active }) {
 function SeasonHero({ data, season, name, color, active }) {
   const head = seasonHeadline(data, name);
   const vs = _pctDiff(data.plays_per_day, data.baseline_plays_per_day);
+  const moods = data.coverage?.moods;
+  const moodCoverage = moods && (
+    <p className="tag-caption">
+      {unlabelledPlays(moods.season.plays, moods.season.tagged_plays, "mood", name.toLowerCase() + " plays")}{" "}
+      {unlabelledPlays(moods.rest.plays, moods.rest.tagged_plays, "mood", "plays in the rest of the year")}
+    </p>
+  );
   return (
     <section className="block card season-hero-card">
       <div className="season-hero-text" key={season}>
         <span className="season-kicker">How {name.toLowerCase()} sounds</span>
         <h2 className="season-headline">{head.title}</h2>
         {head.vibe && <p className="season-vibe">{head.vibe[0].toUpperCase() + head.vibe.slice(1)}.</p>}
+        {!head.known && moodCoverage}
       </div>
       {head.known && <div className="season-hero-charts">
         <div>
           <div className="season-sub">Mood fingerprint <span className="season-key"><i className="k-season" />{name} <i className="k-rest" />rest of year</span></div>
+          <p className="tag-caption">Each labelled play is shared evenly across the track's moods.</p>
+          {moodCoverage}
           <MoodRadar data={data} color={color} active={active} />
         </div>
         <div>
@@ -2313,6 +2329,7 @@ function SeasonHero({ data, season, name, color, active }) {
 function OnlyHere({ data, season, name, onOpen }) {
   const rows = data.only_here || [];
   const genres = ((data.defining && data.defining.genres) || []).filter((d) => d.lift >= SEASON_MIN_LIFT);
+  const coverage = data.coverage?.genres;
   return (
     <Reveal className="block">
       <div className="card">
@@ -2343,6 +2360,13 @@ function OnlyHere({ data, season, name, onOpen }) {
         {genres.length > 0 && (
           <div className="only-genres">
             <span className="season-sub">Leans {name.toLowerCase()}</span>
+            <p className="tag-caption">Each genre gets a full count per play, so shares can exceed 100% in total.</p>
+            {coverage && (
+              <p className="tag-caption">
+                {unlabelledPlays(coverage.season.plays, coverage.season.tagged_plays, "genre", name.toLowerCase() + " plays")}{" "}
+                {unlabelledPlays(coverage.rest.plays, coverage.rest.tagged_plays, "genre", "plays in the rest of the year")}
+              </p>
+            )}
             <div className="season-chips">
               {genres.map((d) => <span className="tagchip" key={d.name} title={`${d.plays} plays this season`}>{d.name}<span className="tc-n num">×{d.lift.toFixed(1)}</span></span>)}
             </div>

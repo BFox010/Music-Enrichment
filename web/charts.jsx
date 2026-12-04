@@ -298,6 +298,13 @@ function RadialHours({ data, accent }) {
     </div>
   );
 }
+function unlabelledPlays(plays, taggedPlays, label, playLabel = "plays") {
+  if (!plays) return "No plays.";
+  const missing = plays - taggedPlays;
+  const pct = Math.round(100 * missing / plays);
+  const share = pct === 0 && missing > 0 ? "<1%" : `${pct}%`;
+  return `${share} of ${playLabel} have no ${label} label.`;
+}
 function DrillPanel({ label, slice, onClose, views }) {
   const [view, setView] = useState("tags"); // "tags" | "tracks"
   const genres = _topN(slice && slice.genres, 6);
@@ -334,16 +341,21 @@ function DrillPanel({ label, slice, onClose, views }) {
           </div>
         </div>
       ) : (
-      <div className="drill-cols">
-        <div className="drill-col">
-          <div className="drill-coltitle">Top genres</div>
-          <DrillRows items={genres} accent="var(--accent)" />
-        </div>
-        <div className="drill-col">
-          <div className="drill-coltitle">Top moods</div>
-          <DrillRows items={moods} accent={moodColor} />
-        </div>
-      </div>
+        <>
+          <p className="tag-caption">Each tag on a track counts the play in full.</p>
+          <div className="drill-cols">
+            <div className="drill-col">
+              <div className="drill-coltitle">Top genres</div>
+              <p className="tag-caption">{unlabelledPlays(slice?.total, slice?.genreTaggedPlays, "genre")}</p>
+              <DrillRows items={genres} accent="var(--accent)" />
+            </div>
+            <div className="drill-col">
+              <div className="drill-coltitle">Top moods</div>
+              <p className="tag-caption">{unlabelledPlays(slice?.total, slice?.moodTaggedPlays, "mood")}</p>
+              <DrillRows items={moods} accent={moodColor} />
+            </div>
+          </div>
+        </>
       )}
     </div>
   );
@@ -555,7 +567,7 @@ function GenreDonut({ items, total, colors, activeKey, onPick, size = 132 }) {
     <div className="donut-wrap">
       <div className="donut" style={{ width: size, height: size }}>
         <svg width={size} height={size} style={{ transform: "rotate(-90deg)" }} role="img"
-             aria-label={"Genre share of plays: " + segs.map((s) => `${s.key} ${Math.round(s.frac * 100)}%`).join(", ")}>
+             aria-label={"Genre share of labelled plays: " + segs.map((s) => `${s.key} ${Math.round(s.frac * 100)}%`).join(", ")}>
           <circle cx={r} cy={r} r={radius} fill="none" stroke="var(--track-bg)" strokeWidth={stroke} />
           {segs.map((s) => (
             <circle
