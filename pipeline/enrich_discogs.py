@@ -52,28 +52,41 @@ DEFAULT_INPUT = TRACKS_WITH_METADATA_PATH
 MAX_STYLES: int = 6
 
 
-def _extract_discogs_styles(response: Any, *, max_styles: int = MAX_STYLES) -> list[str]:
-    """Pull the ``style`` list off the best-matching Discogs search result.
+def _extract_discogs_match(
+    response: Any, *, max_styles: int = MAX_STYLES
+) -> tuple[list[str], list[str], str | None]:
+    """Pull ``(styles, genres, title)`` off the top Discogs search result only.
 
-    Returns the first result that carries a non-empty ``style`` list (Discogs
-    ranks results by relevance, so the top hit for an artist+title search is
-    the right release). De-duplicated, order-preserving, capped at
-    ``max_styles``. Returns ``[]`` on error responses or no match.
+    Styles and genres are de-duplicated and order-preserving; styles are capped
+    at ``max_styles``. ``genre`` is Discogs' broad top-level label (Hip Hop,
+    Rock, Funk / Soul); ``title`` is the matched release as "Artist - Title",
+    kept so a wrong match can be spotted. Returns ``([], [], None)`` on error
+    responses or no results.
     """
     if not isinstance(response, dict) or response.get("_error"):
-        return []
+        return [], [], None
     results = response.get("results") or []
-    if not isinstance(results, list):
-        return []
-    for r in results:
-        if not isinstance(r, dict):
-            continue
-        styles = [s for s in (r.get("style") or []) if isinstance(s, str) and s.strip()]
-        if styles:
-            seen: set[str] = set()
-            unique = [s for s in styles if not (s in seen or seen.add(s))]
-            return unique[:max_styles]
-    return []
+    if not isinstance(results, list) or not results or not isinstance(results[0], dict):
+        return [], [], None
+    # A later result can be a different release; its styles would be attributed
+    # to this album even though the top match has no styles.
+    result = results[0]
+
+    def unique_strings(value: Any) -> list[str]:
+        if not isinstance(value, list):
+            return []
+        seen: set[str] = set()
+        return [s for s in value if isinstance(s, str) and s.strip()
+                and not (s in seen or seen.add(s))]
+
+    title = result.get("title")
+    return (unique_strings(result.get("style"))[:max_styles],
+            unique_strings(result.get("genre")), title if isinstance(title, str) else None)
+
+
+def _extract_discogs_styles(response: Any, *, max_styles: int = MAX_STYLES) -> list[str]:
+    """Return the top result's de-duplicated styles, capped at ``max_styles``."""
+    return _extract_discogs_match(response, max_styles=max_styles)[0]
 
 
 def _query_for_track(track: dict, token: str) -> tuple[dict[str, Any], str]:
@@ -182,8 +195,10 @@ def enrich(
                     and response["_error"] != KIND_NOT_FOUND):
                 stats["errors"] += 1
             else:
-                styles = _extract_discogs_styles(response)
+                styles, genres, title = _extract_discogs_match(response)
                 track["discogs_styles"] = styles
+                track["discogs_genres"] = genres
+                track["discogs_match_title"] = title
                 if styles:
                     stats["with_styles"] += 1
                 else:
