@@ -10,7 +10,7 @@ numbers came from an uncommitted working copy and could not be reproduced; they
 are void. Re-measure from a newer commit before acting on any threshold.
 **Revised 2026-12-04 by Appendix C** (published research on music perception,
 fact-checked source by source): §4.1, §4.3, §5, §6.1, §6.3 and §6.4 now carry
-those changes. Stage 0 is built: PRs #183–#187.
+those changes. Stage 0 is built and merged: PRs #183–#187.
 
 ---
 
@@ -429,7 +429,7 @@ Fix the six items in §2.6:
 
 Each gets a GitHub issue labelled `back end` or `front end`.
 
-**Built 2026-12-04:** #183 (attribution, issue #178), #185 (bass removals and
+**Built and merged 2026-12-04:** #183 (attribution, issue #178), #185 (bass removals and
 per-tag provenance, #179), #186 (mood gate, #180), #184 (Discogs, #181), #187
 (chart captions and unlabelled share, #182). Two results feed later stages:
 
