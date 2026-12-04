@@ -544,6 +544,7 @@ function aggregateCube(cube, timeframe, sel, tracks) {
   const trackHits = active ? Object.create(null) : null;
   const sliceHours = active ? new Array(24).fill(0) : null;
   let total = 0;
+  let genreTaggedPlays = 0, moodTaggedPlays = 0;
 
   for (let i = 0; i < n; i++) {
     if (bit && !(tf[i] & bit)) continue;
@@ -565,8 +566,10 @@ function aggregateCube(cube, timeframe, sel, tracks) {
     const t = tracks && tracks[ti];
     if (!t) continue;
     const g = t.genres;
+    if (g?.length) genreTaggedPlays++;
     if (g) for (let j = 0; j < g.length; j++) genres[g[j]] = (genres[g[j]] || 0) + 1;
     const m = t.moods;
+    if (m?.length) moodTaggedPlays++;
     if (m) for (let j = 0; j < m.length; j++) moods[m[j]] = (moods[m[j]] || 0) + 1;
     const label = `${t.artist || "Unknown"} — ${t.track || "Untitled"}`;
     trackHits[label] = (trackHits[label] || 0) + 1;
@@ -574,7 +577,7 @@ function aggregateCube(cube, timeframe, sel, tracks) {
 
   for (let i = 0; i < 4; i++) bySeason[SEASONS_LIST[i]] = seasonN[i];
   const slice = active
-    ? { genres, moods, tracks: trackHits, byHour: sliceHours, total }
+    ? { genres, moods, tracks: trackHits, byHour: sliceHours, total, genreTaggedPlays, moodTaggedPlays }
     : null;
   return { byHour, byDow, bySeason, total, slice };
 }

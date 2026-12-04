@@ -591,7 +591,7 @@ function App() {
       const share = plays / keys.length;
       for (const k of keys) bucket[k] = (bucket[k] || 0) + share;
     };
-    let taggedPlays = 0;
+    let moodTaggedPlays = 0, genreTaggedPlays = 0, libraryPlays = 0, libraryMoodTaggedPlays = 0;
     for (const t of filtered) {
       const p = playOf(t);
       artistPlays[t.artist] = (artistPlays[t.artist] || 0) + p;
@@ -600,9 +600,11 @@ function App() {
       // Track the hand-labelled portion separately so the bars can show how
       // much of each mood is a judgement versus an inference.
       if (OWNER_MOOD_SOURCES.has(t.mood_source)) addMass(moodOwned, t.moods, p);
-      if (t.moods && t.moods.length && p > 0) taggedPlays += p;
+      if (t.moods && t.moods.length && p > 0) moodTaggedPlays += p;
       if (t.moods && t.moods.length) withMood++;
       addMass(genreCount, t.genres, p);
+      if (t.genres.length && p > 0) genreTaggedPlays += p;
+      libraryPlays += t.play || 0;
       // Only Coverage shows tags, and it describes the library: all-time plays, not the window's.
       addMass(tagCount, [...(t.tags || []), ...(t.styles || [])], t.play || 0);
       if (t.tags.length) { cov.tags++; const tier = t.tagTier || "track"; cov.tagTiers[tier] = (cov.tagTiers[tier] || 0) + 1; }
@@ -611,7 +613,10 @@ function App() {
       if (t.af) cov.af++;
       if (t.apple) cov.apple++;
       // Length-checked: an empty mood_tags array is truthy.
-      if (t.moods && t.moods.length) cov.mood++;
+      if (t.moods && t.moods.length) {
+        cov.mood++;
+        libraryMoodTaggedPlays += t.play || 0;
+      }
       if (t.spotify) cov.spotify++;
     }
     const n = filtered.length || 1;
@@ -643,12 +648,13 @@ function App() {
     return {
       topArtists, topTracks, moods, genresTop, genreTotal, tags, coverageRows,
       uniqueArtists: Object.keys(artistPlays).filter((k) => artistPlays[k] > 0).length,
-      totalPlays, withMood, completeness, taggedPlays,
+      totalPlays, withMood, completeness, genreTaggedPlays,
       // Share of plays in this window that carry any mood. Worth showing
       // because it is uneven across windows — the classifier leaves a mood
       // blank when the audio features cannot predict it, so the denominator
       // behind the mood chart moves as you change timeframe.
-      moodCoverage: totalPlays > 0 ? taggedPlays / totalPlays : 0,
+      moodTaggedPlays,
+      libraryMoodCaption: unlabelledPlays(libraryPlays, libraryMoodTaggedPlays, "mood", "all-time plays"),
       maxArtist: topArtists[0]?.value || 1, maxTrack: topTracks[0]?.wp || 1,
       maxMood: moods[0]?.value || 1
     };
@@ -940,11 +946,13 @@ function App() {
           <section className="block">
             <div className="grid g-2">
               <div className="card">
-                <div className="card-head"><h3 className="card-title">Mood spectrum</h3><span className="card-meta">share of plays · {Math.round(agg.moodCoverage * 100)}% of plays tagged · click to filter</span></div>
+                <div className="card-head"><h3 className="card-title">Mood spectrum</h3><span className="card-meta">share of plays · click to filter</span></div>
+                <p className="tag-caption">Each play is shared evenly across a track's moods. {unlabelledPlays(agg.totalPlays, agg.moodTaggedPlays, "mood")}</p>
                 <MoodBars items={agg.moods} max={agg.maxMood} activeKey={filters.mood} onPick={(k) => setFilter("mood", k)} />
               </div>
               <div className="card">
                 <div className="card-head"><h3 className="card-title">Genre balance</h3><span className="card-meta">share of plays · click to filter</span></div>
+                <p className="tag-caption">Each play is shared evenly across a track's genres. Shares are of labelled plays. {unlabelledPlays(agg.totalPlays, agg.genreTaggedPlays, "genre")}</p>
                 <GenreDonut items={agg.genresTop} total={agg.genreTotal} colors={genreColors} activeKey={filters.genre} onPick={(k) => k !== "Other" && setFilter("genre", k)} />
               </div>
             </div>
@@ -961,6 +969,7 @@ function App() {
               </div>
               <div className="card">
                 <div className="card-head"><h3 className="card-title">Enrichment coverage</h3><span className="card-meta">{filtered.length !== tracks.length ? "filtered" : "library"}</span></div>
+                <p className="tag-caption">Each track counts once per field. {agg.libraryMoodCaption}</p>
                 <CoverageBars rows={agg.coverageRows} total={filtered.length} />
               </div>
             </div>

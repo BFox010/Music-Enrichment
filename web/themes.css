@@ -308,6 +308,7 @@ section.block { margin-bottom: 16px; }
 .card.tall { display: flex; flex-direction: column; }
 .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: var(--section-rule); }
 .card-head.norule { border-bottom: 0; padding-bottom: 0; }
+.tag-caption { margin: 0 0 8px; font-size: 12.5px; line-height: 1.55; color: var(--muted-s); }
 .card-title { font-family: var(--font-display); font-weight: var(--display-weight); letter-spacing: var(--display-spacing); text-transform: var(--display-transform); font-size: 19px; color: var(--text); margin: 0; white-space: nowrap; }
 .card-meta { font-family: var(--font-mono); font-size: 11px; color: var(--muted-s); letter-spacing: .04em; text-transform: uppercase; text-align: right; flex-shrink: 1; }
 /* right-hand cluster of a card-head: a seg control plus its meta. Must be able to

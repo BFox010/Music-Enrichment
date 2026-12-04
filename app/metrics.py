@@ -1279,16 +1279,20 @@ def tag_graph(
     matches = window_predicate(window)
     tag_counts: Counter[str] = Counter()
     co_occur: Counter[tuple[str, str]] = Counter()
+    plays = tagged_plays = 0
 
     for s in snap.scrobbles:
         if not matches(s):
             continue
+        plays += 1
         track = _lookup(index, s)
         if not track:
             continue
+        tags = list(dict.fromkeys(v for v in (track.get(field) or []) if v))
+        if tags:
+            tagged_plays += 1
         if field == "lastfm_tags" and tag_tier(track) == "artist":
             continue  # one artist's tags on all its tracks would form a clique
-        tags = list(dict.fromkeys(v for v in (track.get(field) or []) if v))
         for tag in tags:
             tag_counts[tag] += 1
         for i in range(len(tags)):
@@ -1306,7 +1310,8 @@ def tag_graph(
         for (a, b), w in co_occur.items()
         if a in kept and b in kept
     ]
-    return {"nodes": nodes, "edges": edges, "field": field, "min_count": min_count}
+    return {"nodes": nodes, "edges": edges, "field": field, "min_count": min_count,
+            "coverage": {"plays": plays, "tagged_plays": tagged_plays}}
 
 
 def seasonal(season: str, tz: Optional[str] = None) -> dict[str, Any]:
@@ -1332,6 +1337,7 @@ def seasonal(season: str, tz: Optional[str] = None) -> dict[str, Any]:
     covers = _album_covers(snap)
     mood_mass = {True: Counter(), False: Counter()}
     tagged_plays: Counter = Counter()
+    genre_tagged_plays: Counter = Counter()
     feature_sums = defaultdict(Counter)
     feature_counts = defaultdict(Counter)
     compass_plays: Counter = Counter()
@@ -1411,6 +1417,8 @@ def seasonal(season: str, tz: Optional[str] = None) -> dict[str, Any]:
             "moods": track.get("mood_tags") or [],
             "artists": [artist] if artist else [],
         }
+        if any(tags["genres"]):
+            genre_tagged_plays[in_season] += 1
         for field, names in tags.items():
             for tag in set(names):
                 if tag:
@@ -1512,6 +1520,13 @@ def seasonal(season: str, tz: Optional[str] = None) -> dict[str, Any]:
                          by_year=dict(sorted(track_by_year[key].items()))) for key in staples[:12]],
         "season_years": sorted(year_counts),
         "mood_profile": mood_profile,
+        "coverage": {
+            field: {
+                "season": {"plays": total, "tagged_plays": labelled[True]},
+                "rest": {"plays": rest_plays, "tagged_plays": labelled[False]},
+            }
+            for field, labelled in (("genres", genre_tagged_plays), ("moods", tagged_plays))
+        },
         "vibe": {"energy": feature_mean(season, "energy"), "valence": feature_mean(season, "valence"),
                  "rest_energy": feature_mean("rest", "energy"), "rest_valence": feature_mean("rest", "valence")},
         "compass": {name: {"energy": feature_mean(name, "energy"),
