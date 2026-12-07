@@ -1,0 +1,101 @@
+canonical_track_id,play_band,period,listener_band,g0_family,selection_prob
+isrc:AUUM71400052,top,2023-24,10k-50k,Rock,0.092105
+isrc:FR96X1767682,repeat,2023-24,<10k,unknown,0.027285
+isrc:GBARL1201223,upper,2025-26,>50k,Electronic,0.029551
+isrc:GBAYE2000600,repeat,<=2022,>50k,Electronic,0.027285
+isrc:GBAYE2000607,top,<=2022,>50k,Electronic,0.092105
+isrc:GBK3W2403018,repeat,2023-24,10k-50k,Indie / Alternative,0.027285
+isrc:GBZUZ1200071,upper,2023-24,>50k,Rock,0.029551
+isrc:GXBAV2601902,once,2025-26,<10k,Electronic,0.011689
+isrc:KRA382006704,once,<=2022,<10k,Pop,0.011689
+isrc:QM24S2009107,top,<=2022,>50k,Electronic,0.092105
+isrc:QM24S2402941,upper,2023-24,<10k,Hip-Hop / Rap,0.029551
+isrc:TCACX1729870,once,2023-24,10k-50k,Indie / Alternative,0.011689
+isrc:USA2P2477795,top,2025-26,<10k,Hip-Hop / Rap,0.092105
+isrc:USAT22400510,top,2023-24,>50k,Indie / Alternative,0.092105
+isrc:USQX92504261,top,2025-26,<10k,Hip-Hop / Rap,0.092105
+isrc:USRC11500806,upper,2023-24,10k-50k,Hip-Hop / Rap,0.029551
+isrc:USSM11903537,top,2023-24,>50k,Hip-Hop / Rap,0.092105
+isrc:USUM72204454,top,<=2022,<10k,Hip-Hop / Rap,0.092105
+isrc:USUYG1334937,top,2025-26,>50k,Hip-Hop / Rap,0.092105
+isrc:USVT32000007,once,2025-26,<10k,Indie / Alternative,0.011689
+isrc:USWB12200029,top,2025-26,>50k,Indie / Alternative,0.092105
+mbid:00870e3f-5d2d-47e2-a1f6-c9faf0e1a0bc,upper,2025-26,>50k,Pop,0.029551
+mbid:00a8d004-850a-3dfb-b6d5-088a6c57f520,upper,<=2022,>50k,Indie / Alternative,0.029551
+mbid:00a96b97-9356-4748-8b54-fb94e3863925,upper,<=2022,>50k,R&B / Soul,0.029551
+mbid:00da0fd4-5f59-4baf-9084-318932e92d30,once,2025-26,>50k,Rock,0.011689
+mbid:01f90d17-8ff0-49dc-9bc5-da309dd897fb,once,<=2022,>50k,Indie / Alternative,0.011689
+mbid:02390544-7e86-4ad7-b5fb-3ab63ba6f91e,once,2023-24,>50k,Indie / Alternative,0.011689
+mbid:026734be-fb1e-3d2a-bbc4-a7a614915275,repeat,<=2022,>50k,Indie / Alternative,0.027285
+mbid:02eb7c82-ef7c-3d57-8650-73b06c4067a6,top,<=2022,>50k,Indie / Alternative,0.092105
+mbid:04bdd577-2184-4989-a57f-866d4be3ba41,upper,<=2022,>50k,Hip-Hop / Rap,0.029551
+mbid:05349a36-5fa0-4596-92e1-1f94b7249f86,top,<=2022,>50k,R&B / Soul,0.092105
+mbid:056c302d-1cea-4f2e-9a36-816bc9e59613,once,<=2022,10k-50k,Indie / Alternative,0.011689
+mbid:0a4d39b4-289f-4927-af9d-a735db72b95d,top,<=2022,>50k,Hip-Hop / Rap,0.092105
+mbid:0a82b1b7-cfec-42da-a700-b6a5d17b300b,repeat,2025-26,>50k,Rock,0.027285
+mbid:0ac6c308-f172-490a-90aa-8d2578c6fe03,repeat,2025-26,>50k,R&B / Soul,0.027285
+mbid:0b759739-e66e-3644-86e3-56a9044e263d,once,2025-26,>50k,Pop,0.011689
+mbid:0c0c809b-890c-46fc-8e24-a94826c30746,repeat,2025-26,>50k,Pop,0.027285
+mbid:0dc051b3-5afc-47fd-aef1-17a56a47b44b,top,<=2022,>50k,Indie / Alternative,0.092105
+mbid:0e4b368f-17b6-334f-a4c0-37e87c9f23b3,repeat,2025-26,>50k,Indie / Alternative,0.027285
+mbid:0eba7228-7d89-4aaa-ad12-0120b1af2e24,once,2025-26,>50k,Hip-Hop / Rap,0.011689
+mbid:0eccca55-ea4b-441a-9960-37181437ac66,once,2025-26,>50k,Jazz,0.011689
+mbid:0ef75f6d-7bea-454f-8ffb-12848ad90548,upper,2025-26,>50k,Indie / Alternative,0.029551
+mbid:0f2d9fd3-cacd-3413-97f6-b1e817206a3b,upper,<=2022,>50k,Rock,0.029551
+mbid:0f411dd5-a758-3cb2-8daa-41d7f8a5d19b,top,2023-24,>50k,R&B / Soul,0.092105
+mbid:0fae59ee-cd96-46ca-9ce7-9274f31c22ed,once,2025-26,10k-50k,Hip-Hop / Rap,0.011689
+mbid:103d152e-4a20-43eb-bc1b-c4f4631fec6b,upper,<=2022,>50k,Hip-Hop / Rap,0.029551
+mbid:10a98fa5-7c7d-4aee-9809-0e6a75d6c5fa,upper,2025-26,>50k,Rock,0.029551
+mbid:10b2237b-8707-435a-adf4-72482a9a5a7e,upper,2023-24,>50k,Indie / Alternative,0.029551
+mbid:1108d460-6705-4eaf-8a4e-b1d86dde5c85,repeat,2025-26,>50k,Country / Folk,0.027285
+mbid:11112031-3e3b-41e3-a22a-08dbea476c03,top,<=2022,>50k,Indie / Alternative,0.092105
+mbid:11ed1912-6e1f-36da-9854-947b22c71117,upper,<=2022,>50k,Electronic,0.029551
+mbid:1266a7c0-04a5-3760-a9a6-2a0fdedca134,repeat,<=2022,>50k,Hip-Hop / Rap,0.027285
+mbid:1298347f-35da-4837-8b0c-078b51d61b10,upper,2025-26,>50k,Hip-Hop / Rap,0.029551
+mbid:146c16f8-b6b1-4d14-84f1-7d0a67e39ed9,repeat,<=2022,>50k,Hip-Hop / Rap,0.027285
+mbid:167010e9-eda7-4f4c-b28d-b5b303fd84eb,upper,<=2022,10k-50k,Hip-Hop / Rap,0.029551
+mbid:16707f86-6831-372e-afe2-10b1e57b1e6b,top,<=2022,>50k,Rock,0.092105
+mbid:17a08fca-932a-4c53-b802-a6c1dd0c1137,repeat,<=2022,>50k,Pop,0.027285
+mbid:194e18d5-2379-47ae-a2a5-0a9a2a8b9674,top,2023-24,>50k,Indie / Alternative,0.092105
+mbid:199e7ade-6cb9-4a95-a4b7-a096d4dd0a79,top,<=2022,10k-50k,R&B / Soul,0.092105
+mbid:1a56ca18-402d-4562-8eb1-83817299f1b6,top,<=2022,>50k,Hip-Hop / Rap,0.092105
+mbid:1d348df5-2d45-4b66-bce0-4fa2772459d0,upper,2025-26,10k-50k,Hip-Hop / Rap,0.029551
+mbid:1d77d7e9-8baa-496d-80a3-524b7eea206a,upper,2023-24,>50k,Pop,0.029551
+mbid:1e53c4fb-a6d0-4a8d-b3ac-a2d120050016,once,2025-26,>50k,Electronic,0.011689
+mbid:1e5d6644-a340-4d93-9988-df3ac7e597c2,repeat,2025-26,>50k,Hip-Hop / Rap,0.027285
+mbid:1e6ec907-5d13-4b91-85c7-875c515cca66,repeat,2025-26,>50k,Indie / Alternative,0.027285
+mbid:1e9a2865-40d5-4c47-aff6-c4ea489310e5,repeat,2023-24,>50k,Hip-Hop / Rap,0.027285
+mbid:1ea2f8be-5d9a-4098-8c10-5c2b9ba22192,top,<=2022,>50k,Electronic,0.092105
+mbid:1eb00c04-1da0-429f-9e6f-b84aedf533a4,upper,<=2022,>50k,Indie / Alternative,0.029551
+mbid:2032deda-d977-4bca-8014-e6050ddbf1f0,repeat,2025-26,>50k,Electronic,0.027285
+mbid:20951aa6-193d-30fd-86db-de0358e419c6,once,<=2022,>50k,Rock,0.011689
+mbid:29ba0b6f-f966-4b53-90ba-d1262bebaf1a,top,2023-24,>50k,Electronic,0.092105
+mbid:2c55628b-5848-426e-ac22-daf48c81d9f1,top,<=2022,10k-50k,Hip-Hop / Rap,0.092105
+mbid:2ef52a06-2117-4fab-9b16-a06ba0a50d8d,top,<=2022,>50k,Indie / Alternative,0.092105
+mbid:2fc431b2-8cc2-4c3b-a0f3-aa0f8f5a254a,top,2025-26,>50k,R&B / Soul,0.092105
+mbid:3602a645-9562-4ff4-86b1-f41f607f6722,once,2025-26,>50k,Indie / Alternative,0.011689
+mbid:3bfde522-6188-39a5-99e9-0be76d5519ed,top,<=2022,>50k,Metal,0.092105
+mbid:3fbe4949-3b43-4b2b-b10c-9661ed3608f9,repeat,<=2022,<10k,Hip-Hop / Rap,0.027285
+mbid:4633ac63-8179-41cb-a4b0-11631b28ffa1,upper,2025-26,>50k,Indie / Alternative,0.029551
+mbid:4661f780-e35d-4d74-b817-d375ce0ca75e,top,<=2022,>50k,Hip-Hop / Rap,0.092105
+mbid:467e6f96-db5c-4381-bb67-7da8716e7240,top,<=2022,>50k,Rock,0.092105
+mbid:46e9021b-5e0e-410c-83e5-7d3f88400f73,once,2025-26,10k-50k,Pop,0.011689
+mbid:47ce2f17-93f5-387d-81e5-8a8b079b97fe,repeat,2023-24,>50k,Rock,0.027285
+mbid:47e03598-1d37-4c29-8b0c-669d45253cb3,top,2023-24,10k-50k,Hip-Hop / Rap,0.092105
+mbid:484f5154-6353-4415-8759-21f39b2d98cd,top,<=2022,>50k,Hip-Hop / Rap,0.092105
+mbid:523870c9-a497-42d8-8f5d-823733bbf77d,upper,2025-26,>50k,Country / Folk,0.029551
+mbid:5296a138-6af8-4d59-b050-ace939277ad3,repeat,2025-26,10k-50k,R&B / Soul,0.027285
+mbid:572da35f-748b-4065-a7b7-1e3cd84f981b,top,2025-26,>50k,Electronic,0.092105
+mbid:5c7f79f3-753c-4d4b-b795-2df7b8ffeb79,once,2025-26,<10k,unknown,0.011689
+mbid:6039be06-9af1-3f6f-b9e9-7a662e2a316d,top,<=2022,>50k,Indie / Alternative,0.092105
+mbid:68a80589-3fd5-458c-83bb-e7a2e00d4557,upper,2023-24,>50k,Hip-Hop / Rap,0.029551
+mbid:6dcca923-4f08-4acd-9510-9b37a486daaf,upper,<=2022,<10k,Hip-Hop / Rap,0.029551
+mbid:7518a456-9cbd-4ac7-9ced-356c395792f8,once,2025-26,>50k,R&B / Soul,0.011689
+mbid:7892f010-ab0f-4e6f-a2cd-697650b82afd,upper,<=2022,>50k,Hip-Hop / Rap,0.029551
+mbid:7b49fea3-4847-4b5e-b57b-298bf3b8bb89,once,2025-26,>50k,Hip-Hop / Rap,0.011689
+mbid:8178eae6-af49-4b77-a7d0-4a223b492c09,top,2023-24,<10k,R&B / Soul,0.092105
+mbid:84779a12-f4fa-49d0-9526-d82db3837288,once,<=2022,>50k,Hip-Hop / Rap,0.011689
+mbid:91bedadb-4ecd-4176-b4bb-bf7e3d23a0be,top,2025-26,10k-50k,Hip-Hop / Rap,0.092105
+mbid:b1c75b42-312c-41e7-b71b-ab81067aea9f,upper,2025-26,<10k,Hip-Hop / Rap,0.029551
+mbid:d818b0d0-b7fa-4277-b018-90799627bbed,top,2025-26,>50k,Indie / Alternative,0.092105
+norm:lil sko|miss white cocaine feat c rock,repeat,2025-26,<10k,Hip-Hop / Rap,0.027285
