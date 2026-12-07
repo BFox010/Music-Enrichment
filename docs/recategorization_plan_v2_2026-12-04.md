@@ -1,6 +1,7 @@
 # Re-categorizing mood, genre and feel — plan (v2, final draft)
 
-**Status:** final draft for the owner's approval. Nothing has been built.
+**Status:** final draft; §10 answers pending. Stage 0 is merged (#183–#187) and applied to the
+data by #190 (open); Stage 1 is in progress.
 **Supersedes:** `recategorization_proposal_2026-12-03.md` (v1), after two
 adversarial reviews: GPT-6.2 Astra (medium) and Claude Fable 5.2. How each review
 point was handled is in Appendix A.
@@ -10,7 +11,10 @@ numbers came from an uncommitted working copy and could not be reproduced; they
 are void. Re-measure from a newer commit before acting on any threshold.
 **Revised 2026-12-04 by Appendix C** (published research on music perception,
 fact-checked source by source): §4.1, §4.3, §5, §6.1, §6.3 and §6.4 now carry
-those changes. Stage 0 is built and merged: PRs #183–#187.
+those changes.
+**Revised 2026-12-07 by Appendix D** (where the original playlists came from):
+§2.2, §2.4, §4.1, §4.3, §6.4, C.3 and §10. Q1 is settled by the record; Q2,
+Q5–Q8 carry proposed answers awaiting the owner's yes.
 
 ---
 
@@ -87,7 +91,13 @@ mostly?". A missing label is not a "no".
 
 Most "both" tracks are detected at double time: fast hi-hats over a half-time
 feel. 29% of Hip-Hop tracks with features sit at ≥ 140 BPM, so this is common,
-not an edge case. *To be confirmed by the owner (Q2).*
+not an edge case.
+
+*But the owner's own record reads it differently (Appendix D).* The April 2026
+taste profile described this pairing as "fast tempo / slow emotional weight
+(post-hardcore, dark trap)": slow in feeling, not a half-time beat. So these
+rows are evidence for the mood grid at least as much as for `double_time`, and
+they are no longer the `double_time` test set (§6.4). Proposed answer to Q2.
 
 ### 2.3 Genre: false labels dilute true ones
 
@@ -140,8 +150,13 @@ Single-feature AUC on owner-labelled tracks (0.5 = chance, 1.0 = perfect):
 | Heavy Bass | energy | 0.57 | 220 |
 
 The features predict energy and brightness well, and themes (Love, Heartbreak)
-and bass poorly, as expected. *Caveat:* if the owner built the playlists by
-sorting on these same features, this is circular (Q1). These AUCs are also an
+and bass poorly, as expected. They are **not circular** (Q1, Appendix D): no
+original playlist shows a sort cutoff, and 136 tracks sat in both Fast and
+Slow. The exception is **Dance** (0.89): the old Dancelist looks
+danceability-driven, and most of the 220 Dance rows here descend from it, so
+treat that row as circular. #10 replaced it with the owner's own Dance
+playlist, which is what `mood_audit.csv` carries (48 of its 56 Dance rows).
+These AUCs are also an
 **upper estimate** (C.4): playlist members are clear-cut examples, while a
 stratified test set is full of mid-range tracks where tertile cuts are close
 calls. Expect M1's exact-cell agreement to sit well below what they suggest,
@@ -215,7 +230,7 @@ field changes source.
 | Field | Definition |
 |---|---|
 | `energy`, `valence`, `danceability`, `acousticness` | Copied from `audio_features`, marked as vendor estimates |
-| `tempo_feel` | `fast` / `mid` / `slow` / `double_time`: a fast surface layer (hi-hats **or** rap flow) over a half-time beat (C.3). A rule on tempo plus energy and danceability, fitted on the development set and **validated against the owner's Fast-only, Slow-only and Fast-and-Slow rows** before use. The research predicts the rule will separate fast from slow but **not** `double_time` from true fast (Spotify-lineage tempo lands on the double level on ~30% of tracks, and onset density, the missing cue, isn't in the features), so the texture fallback (§4.4) is the expected outcome, not the exception. |
+| `tempo_feel` | `fast` / `mid` / `slow` / `double_time`: a fast surface layer (hi-hats **or** rap flow) over a half-time beat (C.3). A rule on tempo plus energy and danceability, fitted on the development set and **validated against the owner's own `tempo_feel` labels** there before use; Fast-only and Slow-only playlist rows are a secondary check, and Fast-and-Slow rows are not `double_time` truth (Appendix D). The research predicts the rule will separate fast from slow but **not** `double_time` from true fast (Spotify-lineage tempo lands on the double level on ~30% of tracks, and onset density, the missing cue, isn't in the features), so the texture fallback (§4.4) is the expected outcome, not the exception. |
 | `perceived_bpm` | `tempo / 2` when `tempo_feel = double_time`, else `tempo`. Charts that plot BPM use this. |
 
 ### 4.2 Genre
@@ -269,7 +284,11 @@ prompt:
   it reminds you of. A sad song that comforts you is still Melancholy or
   Brooding; nostalgia never moves the cell.
 - **Brightness is judged from the sound and the vocal delivery.** The words go
-  to `themes` (owner to confirm, Q8).
+  to `themes` (owner to confirm, Q8). *Proposed change:* the owner's April 2026
+  rules let the words win ("Pumped Up Kicks" → Dark; Appendix D), so the
+  proposed answer is the overall feel, words included. Themes are still
+  recorded. If confirmed, this rule flips and M1's brightness is expected to
+  be weaker still.
 - Energy is not tempo. A half-time trap track can be high energy with a slow
   feel.
 - "Adjacent" means a cell **sharing an edge** (Cruising's four neighbours), not
@@ -407,7 +426,7 @@ least 5 points**.
 | Mood, per axis | If the joint bar fails: an axis on which Claude beats M1 by the margin rule uses Claude, the other uses M1. Expected outcome: energy from M1, brightness from Claude | M1 for both |
 | Themes | Gated **per theme** on precision and recall, only where common enough to measure (realistically love and heartbreak); ≥ 70% is provisional until `S_themes` is known | Theme hidden |
 | Heavy Bass | precision ≥ 80% **and** ≥ 1.5× the base rate | Owner review only |
-| Tempo feel | balanced accuracy ≥ 85% over fast / mid / slow **and**, on the Fast-and-Slow rows, `double_time` precision ≥ 70% and recall ≥ 60% | `double_time` becomes a labelled texture, gated like other labels |
+| Tempo feel | balanced accuracy ≥ 85% over fast / mid / slow **and**, on test rows the owner labels `double_time`, precision ≥ 70% and recall ≥ 60% (with fewer than 15 such rows, reported but not gated) | `double_time` becomes a labelled texture, gated like other labels |
 | Listener band | Claude's mood/theme agreement in the < 10k band within 10 pts of the > 50k band | Claude's mood and themes hidden for that band (M1 shown) |
 | Abstention | genre unanswered on ≤ 10% of plays | Report and review |
 
@@ -463,7 +482,7 @@ per-tag provenance, #179), #186 (mood gate, #180), #184 (Discogs, #181), #187
 
 ### Stage 2 — rubric and development set
 
-1. The owner answers Q1–Q4 and does the Hip-Hop test.
+1. The owner answers Q2–Q4 (Q1 is settled, Appendix D) and does the Hip-Hop test.
 2. Claude drafts `rubric_v0.md`:
    - families and grid with definitions;
    - decision rules (what makes a track Brooding vs Melancholy, when to use
@@ -612,22 +631,20 @@ per-chunk subagents.
 
 ## 10. Questions for the owner
 
-1. Were the original mood playlists built by sorting on Exportify features?
-   (Decides whether the feature-baseline numbers in §2.4 are circular.)
-2. On tracks in both your Fast and Slow playlists, did you mean "fast hats, slow
-   feel"?
-3. Can you place ten Hip-Hop favourites into sound-based splits without
-   hesitating?
-4. Rename or edit the 3 × 3 mood grid and the genre family list.
-5. Are the pre-registered bars in §6.4 right for you? (Change them now, not
-   after the test.)
-6. Is the owner-time budget in §9 acceptable, or should we plan a smaller
-   minimum: development 60, test 100?
-7. May labelling run in per-chunk subagents?
-8. When you judge a track's brightness, is it the **sound and the voice**, or
-   the overall feel **including the words**? The plan assumes the sound (words go
-   to themes); the research says this choice moves valence agreement more than
-   anything else (C.4).
+Updated 2026-12-07. "Proposed" answers come from the record (Appendix D) or from
+the plan's own constraints. Each needs the owner's yes or correction; nothing
+downstream treats a proposal as settled.
+
+| # | Question | Status | Answer |
+|---|---|---|---|
+| 1 | Were the original mood playlists built by sorting on Exportify features? | **Settled by the record** | No. They came from a Claude-assisted April 2026 audit with hand edits; no playlist shows a sort cutoff. Only the old Dancelist looks feature-driven (replaced in #10), so §2.4's Dance row is circular; the others are not. |
+| 2 | Tracks in both Fast and Slow: did you mean "fast hats, slow feel"? | Proposed | "Fast tempo, slow **emotional** weight", the April profile's own words. They count as mood-grid evidence, not `double_time` truth (§2.2, §6.4). |
+| 3 | Can you place ten Hip-Hop favourites into sound-based splits without hesitating? | **Open: owner task** (~5 min) | — |
+| 4 | Rename or edit the 3 × 3 mood grid and the genre family list. | **Open: owner task** | — |
+| 5 | Are the pre-registered bars in §6.4 right? (Change them now, not after the test.) | Proposed | Keep as written, with the §6.4 tempo row now scored on owner `double_time` labels. |
+| 6 | Owner-time budget (§9), or the smaller minimum of 60 development / 100 test? | Proposed | Keep ~100 development / ~150 test (~9 h). The smaller minimum doesn't work: the 80–100 re-label (§6.1) is drawn from the development set. |
+| 7 | May labelling run in per-chunk subagents? | Proposed | Yes, as Stage 6 step 6 describes: rubric and packet only, with seeded development tracks catching drift. |
+| 8 | Brightness: the sound and the voice, or the overall feel including the words? | Proposed | The overall feel, words included. The April rules said "lyrical context wins", and 128 of 314 tracks Spotify rates valence > 0.6 sat in Dark, Sad, Heartbreak or Moody. If confirmed, §4.3's rule flips. |
 
 ---
 
@@ -783,9 +800,9 @@ numbers.
   are the easy 79%.
 - **T0 cut points are seeded** at ~95 and ~130 BPM and **T1** flags octave
   candidates (§5).
-- Q1 (were playlists sorted by vendor BPM?) still decides whether the 0.93
-  tempo AUC is circular. One report tried to settle it by comparing that AUC
-  with a 2010 accuracy figure; the fact-checker rejected the comparison.
+- Q1 (were playlists sorted by vendor BPM?) is settled by the record, not by
+  the 2010 comparison the fact-checker rejected: Fast and Slow were not BPM
+  sorts (Appendix D), so the 0.93 tempo AUC is not circular.
 
 ### C.4 How valid are Spotify-style features?
 
@@ -834,3 +851,45 @@ numbers.
 - **Independent validation of ReccoBeats.**
 - **Human agreement on song-level lyric themes.**
 
+---
+
+## Appendix D — where the original playlists came from (2026-12-07)
+
+The owner didn't remember how the mood playlists were made ("I think Claude
+helped me sort them"), so the record was searched.
+
+**Provenance.**
+- The v4 taste profile header (`git show 1612ba6:taste_profile.md`, dated
+  2026-05-05) describes an "Apr 2026 library audit": 1,332 tracks in 14 mood
+  categories, 958 with Spotify audio features attached, "38 tracks reclassified
+  during AI review".
+- Those became the "-list" playlists (Fastlist, Sunlist… plus a dropped
+  Weirdlist), exported from Spotify via TuneMyMusic and flattened on 2026-05-10
+  (`5634d56`). The lost Sadlist was rebuilt from a text dump.
+- Hand edits followed: Sad was re-curated from a review sheet plus the Soaklist
+  (#5). Dance, Love and Slow were replaced by the owner's long-standing
+  playlists (#10). The current `mood_audit.csv` descends from those.
+- The April conversations aren't on disk; they were most likely in the Claude
+  app.
+
+**Sort test.** `inputs/existing_audit.csv` (the flattened playlists, 1,324
+tracks) was joined to `inputs/exportify.csv`; 957 tracks have Spotify features.
+A playlist made by sorting on a feature fills the top-N tracks by that feature
+almost entirely (N = the playlist's size). Script:
+`scripts/archive/playlist_sort_test.py`.
+
+| Playlist | n | Closest feature (AUC) | Top-N filled by members | Reading |
+|---|---|---|---|---|
+| Dance | 249 | danceability (0.95) | 88% | Feature-driven; mostly hip-hop. Replaced in #10 |
+| Fast | 448 | tempo (0.86) | 83% | Tempo-related, not a sort |
+| Dark | 115 | valence, low (0.91) | 67% | Hand-picked |
+| Slow | 338 | tempo, low (0.69) | 67% | Not a tempo sort |
+| Hype | 72 | energy (0.94) | 57% | Hand-picked |
+| Sad | 50 | energy, low (0.95) | 42% | Hand-picked |
+| Sunny | 50 | valence (0.88) | 18% | Hand-picked |
+
+- **Fast and Slow overlap: 136 tracks.** Their median Spotify tempo is 166 BPM,
+  and 104 Slow tracks sit above 130 BPM. No BPM sort puts a track in both.
+- **Valence was overridden.** 128 of the 314 tracks with valence > 0.6 sat in
+  Dark, Sad, Heartbreak or Moody. The April profile states the rule: "When
+  valence and lyrical/genre context disagree, lyrical context wins".
