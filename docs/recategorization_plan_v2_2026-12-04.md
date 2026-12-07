@@ -14,7 +14,8 @@ fact-checked source by source): §4.1, §4.3, §5, §6.1, §6.3 and §6.4 now ca
 those changes.
 **Revised 2026-12-07 by Appendix D** (where the original playlists came from):
 §2.2, §2.4, §4.1, §4.3, §6.4, C.3 and §10. Q1 is settled by the record; Q2,
-Q5–Q8 carry proposed answers awaiting the owner's yes.
+Q5–Q7 carry proposed answers awaiting the owner's yes. Q8 was answered by the
+owner on 2026-12-07, against the proposal.
 
 ---
 
@@ -290,12 +291,11 @@ prompt:
 - Rate the mood the music **expresses** (perceived), not what you feel or what
   it reminds you of. A sad song that comforts you is still Melancholy or
   Brooding; nostalgia never moves the cell.
-- **Brightness is judged from the sound and the vocal delivery.** The words go
-  to `themes` (owner to confirm, Q8). *Proposed change:* the owner's April 2026
-  rules let the words win ("Pumped Up Kicks" → Dark; Appendix D), so the
-  proposed answer is the overall feel, words included. Themes are still
-  recorded. If confirmed, this rule flips and M1's brightness is expected to
-  be weaker still.
+- **Brightness is judged from the sound and the vocal delivery; the words
+  never move the cell** (owner, Q8). "Pumped Up Kicks" and "Hey Ya!" are
+  upbeat despite their lyrics. The words go to `themes`. This reverses the
+  April 2026 rule that let the words win (Appendix D), so old Dark / Sad
+  labels on bright-sounding tracks are expected disagreements, not errors.
 - Energy is not tempo. A half-time trap track can be high energy with a slow
   feel.
 - "Adjacent" means a cell **sharing an edge** (Cruising's four neighbours), not
@@ -656,7 +656,7 @@ downstream treats a proposal as settled.
 | 5 | Are the pre-registered bars in §6.4 right? (Change them now, not after the test.) | Proposed | Keep as written, with the §6.4 tempo row now scored on owner `double_time` labels. |
 | 6 | Owner-time budget (§9), or the smaller minimum of 60 development / 100 test? | Proposed | Keep ~100 development / ~150 test (~9 h). The smaller minimum doesn't work: the 80–100 re-label (§6.1) is drawn from the development set. |
 | 7 | May labelling run in per-chunk subagents? | Proposed | Yes, as Stage 6 step 6 describes: rubric and packet only, with seeded development tracks catching drift. |
-| 8 | Brightness: the sound and the voice, or the overall feel including the words? | Proposed | The overall feel, words included. The April rules said "lyrical context wins", and 128 of 314 tracks Spotify rates valence > 0.6 sat in Dark, Sad, Heartbreak or Moody. If confirmed, §4.3's rule flips. |
+| 8 | Brightness: the sound and the voice, or the overall feel including the words? | **Settled (owner, 2026-12-07)** | The sound and the voice. Sad words over an upbeat sound ("Pumped Up Kicks", "Hey Ya!") stay upbeat; the words go to `themes`. This overrides the April rule ("lyrical context wins"), which put 128 of 314 tracks with valence > 0.6 in Dark, Sad, Heartbreak or Moody. Proposal withdrawn. |
 
 ---
 
