@@ -1,6 +1,7 @@
 # Re-categorizing mood, genre and feel — plan (v2, final draft)
 
-**Status:** final draft for the owner's approval. Nothing has been built.
+**Status:** final draft; §10 answers pending. Stage 0 is merged (#183–#187) and applied to the
+data by #190 (open); Stage 1 is in progress.
 **Supersedes:** `recategorization_proposal_2026-12-03.md` (v1), after two
 adversarial reviews: GPT-6.2 Astra (medium) and Claude Fable 5.2. How each review
 point was handled is in Appendix A.
@@ -10,7 +11,16 @@ numbers came from an uncommitted working copy and could not be reproduced; they
 are void. Re-measure from a newer commit before acting on any threshold.
 **Revised 2026-12-04 by Appendix C** (published research on music perception,
 fact-checked source by source): §4.1, §4.3, §5, §6.1, §6.3 and §6.4 now carry
-those changes. Stage 0 is built and merged: PRs #183–#187.
+those changes.
+**Revised 2026-12-07 by Appendix D** (where the original playlists came from):
+§2.2, §2.4, §4.1, §4.3, §6.4, C.3 and §10. Q1 is settled by the record; Q2,
+Q5–Q7 carry proposed answers awaiting the owner's yes. Q8 was answered by the
+owner on 2026-12-07, against the proposal.
+**Re-checked 2026-12-07** after those revisions (Claude, plus GPT-6.2 Astra on
+medium; each claim re-measured before acceptance): nothing ships unless it
+beats today's labels (§6.4); the test sample now covers every play band and
+year; the `double_time` precision bar is defined correctly; model stamps must
+match the model that passed the gate; stale numbers corrected.
 
 ---
 
@@ -30,7 +40,9 @@ whole library by hand.
    the owner judges the old and new charts.
 
 Constraint: no API access. Labelling runs inside Claude Code sessions; every
-input and output is a local, version-controlled file.
+input and output is a local, version-controlled file. (Exception if a lyrics
+source is added: lyrics are copyrighted, so they would live only in the
+gitignored cache, with a hash in the packet.)
 
 ---
 
@@ -68,8 +80,8 @@ Both owner label files were converted from the owner's original mood playlists
 
 - the legacy file came from 14 playlists ("Fastlist", "Slowlist"…);
 - the committed `mood_audit.csv` came from 7 playlists, with fixed label pairs
-  (Happy always with Sunny, Dark always with Moody, Heavy Bass always with
-  Hype). It has no Slow, Groove or Uplifting, and one Fast row (an explicit
+  (Happy always with Sunny, Dark always with Moody, Heavy Bass with Hype on all
+  but one row). It has no Slow, Groove or Uplifting, and one Fast row (an explicit
   owner correction).
 
 Membership answers "could this go in that playlist?", not "what is this,
@@ -87,7 +99,13 @@ mostly?". A missing label is not a "no".
 
 Most "both" tracks are detected at double time: fast hi-hats over a half-time
 feel. 29% of Hip-Hop tracks with features sit at ≥ 140 BPM, so this is common,
-not an edge case. *To be confirmed by the owner (Q2).*
+not an edge case.
+
+*But the owner's own record reads it differently (Appendix D).* The April 2026
+taste profile described this pairing as "fast tempo / slow emotional weight
+(post-hardcore, dark trap)": slow in feeling, not a half-time beat. So these
+rows are evidence for the mood grid at least as much as for `double_time`, and
+they are no longer the `double_time` test set (§6.4). Proposed answer to Q2.
 
 ### 2.3 Genre: false labels dilute true ones
 
@@ -140,8 +158,13 @@ Single-feature AUC on owner-labelled tracks (0.5 = chance, 1.0 = perfect):
 | Heavy Bass | energy | 0.57 | 220 |
 
 The features predict energy and brightness well, and themes (Love, Heartbreak)
-and bass poorly, as expected. *Caveat:* if the owner built the playlists by
-sorting on these same features, this is circular (Q1). These AUCs are also an
+and bass poorly, as expected. They are **not circular** (Q1, Appendix D): no
+original playlist shows a sort cutoff, and 136 tracks sat in both Fast and
+Slow. The exception is **Dance** (0.89): the old Dancelist looks
+danceability-driven, and most of the 220 Dance rows here descend from it, so
+treat that row as circular. #10 replaced it with the owner's own Dance
+playlist, which is what `mood_audit.csv` carries (48 of its 56 Dance rows).
+These AUCs are also an
 **upper estimate** (C.4): playlist members are clear-cut examples, while a
 stratified test set is full of mid-range tracks where tertile cuts are close
 calls. Expect M1's exact-cell agreement to sit well below what they suggest,
@@ -210,12 +233,19 @@ provenance using the project's existing names: `source`, `retrieved_at`,
 `pipeline_phase`, `confidence`. When the owner overrides one field, only that
 field changes source.
 
+Labelled fields also record `labeller_model`, the exact model ID that produced
+them (for example `claude-opus-5-5`), and `rubric_version`. Both are back-end
+only: stored and queryable, not shown on the dashboard. Models change, so this
+keeps a later model change detectable and limits a re-label to the tracks it
+affects (owner decision, 2026-12-07). Owner overrides and baselines leave
+`labeller_model` empty.
+
 ### 4.1 Sound — computed, not labelled
 
 | Field | Definition |
 |---|---|
 | `energy`, `valence`, `danceability`, `acousticness` | Copied from `audio_features`, marked as vendor estimates |
-| `tempo_feel` | `fast` / `mid` / `slow` / `double_time`: a fast surface layer (hi-hats **or** rap flow) over a half-time beat (C.3). A rule on tempo plus energy and danceability, fitted on the development set and **validated against the owner's Fast-only, Slow-only and Fast-and-Slow rows** before use. The research predicts the rule will separate fast from slow but **not** `double_time` from true fast (Spotify-lineage tempo lands on the double level on ~30% of tracks, and onset density, the missing cue, isn't in the features), so the texture fallback (§4.4) is the expected outcome, not the exception. |
+| `tempo_feel` | `fast` / `mid` / `slow` / `double_time`: a fast surface layer (hi-hats **or** rap flow) over a half-time beat (C.3). A rule on tempo plus energy and danceability, fitted on the development set and **validated against the owner's own `tempo_feel` labels** there before use; Fast-only and Slow-only playlist rows are a secondary check, and Fast-and-Slow rows are not `double_time` truth (Appendix D). The research predicts the rule will separate fast from slow but **not** `double_time` from true fast (Spotify-lineage tempo lands on the double level on ~30% of tracks, and onset density, the missing cue, isn't in the features), so the texture fallback (§4.4) is the expected outcome, not the exception. |
 | `perceived_bpm` | `tempo / 2` when `tempo_feel = double_time`, else `tempo`. Charts that plot BPM use this. |
 
 ### 4.2 Genre
@@ -268,8 +298,11 @@ prompt:
 - Rate the mood the music **expresses** (perceived), not what you feel or what
   it reminds you of. A sad song that comforts you is still Melancholy or
   Brooding; nostalgia never moves the cell.
-- **Brightness is judged from the sound and the vocal delivery.** The words go
-  to `themes` (owner to confirm, Q8).
+- **Brightness is judged from the sound and the vocal delivery; the words
+  never move the cell** (owner, Q8). "Pumped Up Kicks" and "Hey Ya!" are
+  upbeat despite their lyrics. The words go to `themes`. This reverses the
+  April 2026 rule that let the words win (Appendix D), so old Dark / Sad
+  labels on bright-sounding tracks are expected disagreements, not errors.
 - Energy is not tempo. A half-time trap track can be high energy with a slow
   feel.
 - "Adjacent" means a cell **sharing an edge** (Cruising's four neighbours), not
@@ -298,6 +331,11 @@ mood, so nothing is lost:
 | `themes` | 0–2 of: love, heartbreak, flex, party, introspection, struggle, storytelling, empowerment | Shown on the dashboard only for listener bands where test agreement clears the bar (§6.4) |
 | `texture` | 0–3 of: heavy bass, groovy, dreamy, acoustic, (double-time) | Heavy Bass keeps the owner's review decisions, both keep **and remove**, as overrides |
 
+The theme list is a strawman for the rubric. Q8 sends the words here, so it
+must cover what they say: nothing in it fits "Pumped Up Kicks" (candidate:
+violence / death). Themes rest on Claude's memory of the song unless a lyrics
+source is added (under evaluation, 2026-12-07).
+
 ---
 
 ## 5. Baselines (built first, scored on the same test set)
@@ -307,8 +345,8 @@ mood, so nothing is lost:
 | **G0** | Genre | Today's `genres`, collapsed to a primary by fixed source priority: iTunes → track-level Last.fm → Discogs → album-level Last.fm → artist-level |
 | **G1** | Genre | Rule-repaired map: compound tags map to their head genre only (`pop rap` → Hip-Hop); track-level evidence outranks album-level, which outranks artist-level; the family with the most weighted support wins; ties become `mixed` |
 | **M0** | Mood | Today's `mood_tags` mapped onto the grid by a fixed table, then collapsed to one cell by a fixed priority |
-| **M1** | Mood | Feature map: energy and valence cut into thirds, with cut points fitted on the development set only |
-| **M1g** | Mood | Variant of M1 with valence cut points fitted separately for Hip-Hop and the rest; kept only if it beats M1 on the development set (valence transfers poorly across genres, C.4) |
+| **M1** | Mood | Feature map: energy and valence cut into thirds, with cut points fitted on the development set only. Tracks without features (7.7% of plays) get `unknown`, scored as an abstention |
+| **M1g** | Mood | Variant of M1 with valence cut points fitted separately for Hip-Hop and the rest; kept only if it beats M1 on the development set (valence transfers poorly across genres, C.4); if kept, it stands in for M1 everywhere in §6.4 |
 | **T0** | Tempo feel | Tempo thresholds alone, seeded from the literature (slow < ~95, fast > ~130 BPM, C.3), then fitted on the development set |
 | **T1** | Tempo feel | T0 plus an octave flag: detected tempo ≥ 140 **and** family Hip-Hop or R&B nominates `double_time` for the labeller; it never assigns it |
 
@@ -330,10 +368,14 @@ ships for that layer**: it is free, deterministic and doesn't drift.
 
 **Sampling.** A script with a fixed seed draws the test IDs, stratified by:
 
-- play band (top 440 / 441–1,327 / played once);
+- play band (top 440 / 441–1,327 / the rest played more than once / played
+  once). The third band is 763 tracks and 9.9% of plays;
 - G0 family;
 - Last.fm listener band (< 10k / 10k–50k / > 50k);
-- period (2020–22 / 2023–24 / 2025–26).
+- period (≤ 2022, which takes the 43 plays from 2010 / 2023–24 / 2025–26).
+
+Share estimates weight each test track by its plays **and** by the inverse of
+its selection probability, so an over-sampled stratum doesn't skew a chart.
 
 The test IDs (IDs only) are committed **before** the owner labels them. Test
 tracks are excluded from rubric anchors, from the review queue and from
@@ -400,14 +442,20 @@ below). One margin rule applies everywhere a labeller must beat a baseline:
 **a paired test on the same test tracks (McNemar), p < .05, and a lead of at
 least 5 points**.
 
+**Nothing ships unless it beats today's labels.** Whatever wins a layer
+(Claude, a baseline or a per-axis hybrid) must also beat G0 (genre) or M0
+(mood) on the test set by the margin rule, with play-weighted share error no
+worse than theirs under each of the three genre counting rules (§4.2). If
+nothing does, today's labels stay for that layer.
+
 | Layer | Claude ships for the layer if… | Otherwise |
 |---|---|---|
 | Genre family | ≥ 80% agreement (or ≥ 0.9 × `S_genre` if the owner's own re-label agreement is below 88%) **and** beats the best of G0/G1 by the margin rule **and** play-weighted share error ≤ 5 pts per family. `mixed` against a single family scores 0.5 | Ship the best baseline |
 | Primary mood | exact cell ≥ 0.85 × `S_exact` **and** edge-adjacent ≥ 0.9 × `S_adjacent` **and** beats M1 by the margin rule; absolute floor 35% exact | Per-axis ship (next row), else M1, labelled as measured, not perceived |
 | Mood, per axis | If the joint bar fails: an axis on which Claude beats M1 by the margin rule uses Claude, the other uses M1. Expected outcome: energy from M1, brightness from Claude | M1 for both |
-| Themes | Gated **per theme** on precision and recall, only where common enough to measure (realistically love and heartbreak); ≥ 70% is provisional until `S_themes` is known | Theme hidden |
+| Themes | Gated **per theme** on precision and recall, only where the test set has ≥ 15 owner positives (realistically love and heartbreak); ≥ 70% is provisional until `S_themes` is known. Recall is reported over all eligible tracks, hidden bands included. Comparator: the old Love / Heartbreak tags | Theme hidden |
 | Heavy Bass | precision ≥ 80% **and** ≥ 1.5× the base rate | Owner review only |
-| Tempo feel | balanced accuracy ≥ 85% over fast / mid / slow **and**, on the Fast-and-Slow rows, `double_time` precision ≥ 70% and recall ≥ 60% | `double_time` becomes a labelled texture, gated like other labels |
+| Tempo feel | balanced accuracy ≥ 85% over fast / mid / slow **and**, for `double_time`, precision ≥ 70% over all test rows the labeller calls `double_time` and recall ≥ 60% over the rows the owner does (with fewer than 15 owner `double_time` rows, reported but not gated) | `double_time` becomes a labelled texture, gated like other labels |
 | Listener band | Claude's mood/theme agreement in the < 10k band within 10 pts of the > 50k band | Claude's mood and themes hidden for that band (M1 shown) |
 | Abstention | genre unanswered on ≤ 10% of plays | Report and review |
 
@@ -455,15 +503,17 @@ per-tag provenance, #179), #186 (mood gate, #180), #184 (Discogs, #181), #187
   - Last.fm artist tags (marked artist-level);
   - MusicBrainz genres and iTunes genre.
 - Last.fm tag *counts* are not stored and are dropped from the plan.
-- Discogs top-level genres are read from the cache where present; Stage 0's 4b
-  change re-fetches the rest.
+- Discogs styles and top-level genres are re-read from the cache where a
+  lookup succeeded, so they reflect Stage 0's top-result fix; a missing or
+  failed lookup falls back to the row's stored values, marked `from: "row"`.
+  Built in #192.
 - Packets are grouped **by artist and album**, so related tracks are decided
   together in one pass, about 50 tracks per chunk. Each packet records the
   snapshot commit and a content hash.
 
 ### Stage 2 — rubric and development set
 
-1. The owner answers Q1–Q4 and does the Hip-Hop test.
+1. The owner answers Q2–Q4 (Q1 is settled, Appendix D) and does the Hip-Hop test.
 2. Claude drafts `rubric_v0.md`:
    - families and grid with definitions;
    - decision rules (what makes a track Brooding vs Melancholy, when to use
@@ -481,7 +531,7 @@ per-tag provenance, #179), #186 (mood gate, #180), #184 (Discogs, #181), #187
 1. Claude labels the test IDs with the frozen rubric, and the verdicts are
    committed.
 2. The owner labels the test set (from §6.1).
-3. The owner does the 60 re-labels.
+3. The owner does the 80–100 re-labels (§6.1).
 4. The owner runs the scorer.
 5. The bars in §6.4 decide, layer by layer, what ships: Claude, a baseline, or
    nothing.
@@ -513,11 +563,17 @@ the frozen rubric.
    - schema and vocabulary;
    - exactly one primary or an explicit abstention;
    - IDs belong to the chunk, with no duplicates or foreign IDs;
-   - the packet hash matches.
+   - the packet hash matches;
+   - `labeller_model` and `rubric_version` are present and the same on every
+     verdict in the chunk, and match the model and rubric that passed Gate C.
+     A different model's verdicts are refused until it passes the development
+     set check; what then happens to older labels is deferred (§7 stage 8).
 5. Progress is rebuilt from validated verdict files, not a separate counter.
 6. *Option needing the owner's OK (Q7):* run each chunk in a fresh subagent that
    gets only the rubric and the packet. This removes cross-chunk contamination
-   and long-session drift.
+   and long-session drift. Subagents can run on a different model from the
+   session, so the labelling model is pinned explicitly and every chunk of a
+   run must carry the same `labeller_model`.
 
 ### Stage 7 — review queue
 
@@ -542,14 +598,17 @@ values; they always win.
 - **New tracks:** each pipeline run queues new or re-identified tracks into a
   new chunk. Until they're labelled, they show as **unlabelled** on the charts,
   never silently missing.
-- **Versioning:** every label records its `rubric_version`; a rubric change
-  re-labels only what it affects.
+- **Versioning:** every label records its `rubric_version` and
+  `labeller_model` (§4); a rubric change re-labels only what it affects. What
+  to do when the model changes (keep old labels, or re-label everything with
+  the new one) is deferred; the stamp keeps either option open.
 - **Dashboard:**
   - shares by the chosen counting rule;
   - subgenres and secondary mood as drill-downs;
   - the energy × brightness map;
   - coverage and source shown per chart;
-  - provenance per field in track detail.
+  - provenance per field in track detail (source only; `labeller_model` stays
+    back-end).
 - **Retire:** the centroid classifier; the genre map as decider (it lives on
   inside G1); and old `mood_tags` / `genres` as chart inputs. They are kept in
   the data for one release so the switch can be undone.
@@ -578,7 +637,7 @@ pipeline/apply_labels.py         # + Phase 8 wiring + tests
 | Gate | After | Decides |
 |---|---|---|
 | A | Q1–Q4 and the Hip-Hop test | Families, grid names, tempo-feel approach |
-| B | Development scoring | Whether Claude clearly beats baselines on dev. If not, stop: ship G1 + M1 and skip the labelling run. |
+| B | Development scoring | Whether Claude clearly beats baselines on dev. If not, skip the labelling run; G1 and M1 still pass the Stage 3 test gate against G0 / M0 before anything ships. |
 | C | Test scoring | Per layer: Claude, a baseline, or nothing (§6.4) |
 | D | Pilot review | Counting rule; primary mood kept or not; go / no-go on the full run |
 | E | During the full run | Pause on drift (seeded tracks) |
@@ -604,7 +663,8 @@ of the effort.
 | Review queue (optional, can be staged) | up to ~6 h |
 | **Total to Gate C** | **~9 h** |
 
-**Claude Code:** ~77 chunks of ~50 tracks for the full library, plus the
+**Claude Code:** ~80 chunks of up to 50 tracks for the full library (#192's
+real run), plus the
 development, test and pilot passes. Roughly 15–20 sessions, or fewer with
 per-chunk subagents.
 
@@ -612,22 +672,20 @@ per-chunk subagents.
 
 ## 10. Questions for the owner
 
-1. Were the original mood playlists built by sorting on Exportify features?
-   (Decides whether the feature-baseline numbers in §2.4 are circular.)
-2. On tracks in both your Fast and Slow playlists, did you mean "fast hats, slow
-   feel"?
-3. Can you place ten Hip-Hop favourites into sound-based splits without
-   hesitating?
-4. Rename or edit the 3 × 3 mood grid and the genre family list.
-5. Are the pre-registered bars in §6.4 right for you? (Change them now, not
-   after the test.)
-6. Is the owner-time budget in §9 acceptable, or should we plan a smaller
-   minimum: development 60, test 100?
-7. May labelling run in per-chunk subagents?
-8. When you judge a track's brightness, is it the **sound and the voice**, or
-   the overall feel **including the words**? The plan assumes the sound (words go
-   to themes); the research says this choice moves valence agreement more than
-   anything else (C.4).
+Updated 2026-12-07. "Proposed" answers come from the record (Appendix D) or from
+the plan's own constraints. Each needs the owner's yes or correction; nothing
+downstream treats a proposal as settled.
+
+| # | Question | Status | Answer |
+|---|---|---|---|
+| 1 | Were the original mood playlists built by sorting on Exportify features? | **Settled by the record** | No. They came from a Claude-assisted April 2026 audit with hand edits; no playlist shows a sort cutoff. Only the old Dancelist looks feature-driven (replaced in #10), so §2.4's Dance row is circular; the others are not. |
+| 2 | Tracks in both Fast and Slow: did you mean "fast hats, slow feel"? | Proposed | "Fast tempo, slow **emotional** weight", the April profile's own words. They count as mood-grid evidence, not `double_time` truth (§2.2, §6.4). |
+| 3 | Can you place ten Hip-Hop favourites into sound-based splits without hesitating? | **Open: owner task** (~5 min) | — |
+| 4 | Rename or edit the 3 × 3 mood grid and the genre family list. | **Open: owner task** | — |
+| 5 | Are the pre-registered bars in §6.4 right? (Change them now, not after the test.) | Proposed | Keep as written, with the §6.4 tempo row now scored on owner `double_time` labels. |
+| 6 | Owner-time budget (§9), or the smaller minimum of 60 development / 100 test? | Proposed | Keep ~100 development / ~150 test (~9 h). The smaller minimum doesn't work: the 80–100 re-label (§6.1) is drawn from the development set. |
+| 7 | May labelling run in per-chunk subagents? | Proposed | Yes, as Stage 6 step 6 describes: rubric and packet only, with seeded development tracks catching drift. |
+| 8 | Brightness: the sound and the voice, or the overall feel including the words? | **Settled (owner, 2026-12-07)** | The sound and the voice. Sad words over an upbeat sound ("Pumped Up Kicks", "Hey Ya!") stay upbeat; the words go to `themes`. This overrides the April rule ("lyrical context wins"), which put 123 of 314 tracks with valence > 0.6 in Dark, Sad or Moody (only 7 in Dark or Sad). Proposal withdrawn. |
 
 ---
 
@@ -659,7 +717,7 @@ A = accepted; P = accepted in part; W = withdrawn from v1.
 | Shares already sum to 100%; the issue is which category gets the play | Astra 3, Fable 2.1 | A — §2.3 reworded; counting rule decided in the pilot |
 | Previews compared different cohorts | Astra 4, Fable 3.6 | A, W — preview withdrawn. First Discogs genre is not a ranking (only 42% of multi-genre lists are alphabetical). |
 | Pilot cohort ≠ year-representative | Astra 4 | A — same-ID comparison per period, plus a random-200 sample |
-| Audit files are playlist conversions; Fast is present; Fast+Slow rate | Astra 5, Fable 1.5–1.6 | A — §2.2; double-time reading adopted pending Q2 |
+| Audit files are playlist conversions; Fast is present; Fast+Slow rate | Astra 5, Fable 1.5–1.6 | A — §2.2; double-time reading later superseded by Q2's proposed answer (Appendix D) |
 | "Centroid at about chance" too broad; features are strong | Astra 6, Fable 1.4 | A — §2.4; feature map became baseline M1 |
 | Bass 90% ignores base rate (1.18× lift); owner removes not applied | Astra 6, Fable 1.2 | A — §2.5, §2.6 |
 | Claude-vs-owner table confounded | Fable 1.3 | W — withdrawn |
@@ -778,14 +836,14 @@ numbers.
   beat, plus a derived `perceived_bpm` (§4.1).
 - **The texture fallback is the expected outcome.** The cue that separates
   double-time from fast (onset density) isn't in Spotify-style features.
-- **The tempo bar is per class** (§6.4). An aggregate 85% over 539 rows can pass
-  with `double_time` recall barely above half, because Fast-only and Slow-only
-  are the easy 79%.
+- **The tempo bar is per class** (§6.4). An aggregate bar can pass with
+  `double_time` recall barely above half, because clear fast and slow tracks
+  are the easy majority.
 - **T0 cut points are seeded** at ~95 and ~130 BPM and **T1** flags octave
   candidates (§5).
-- Q1 (were playlists sorted by vendor BPM?) still decides whether the 0.93
-  tempo AUC is circular. One report tried to settle it by comparing that AUC
-  with a 2010 accuracy figure; the fact-checker rejected the comparison.
+- Q1 (were playlists sorted by vendor BPM?) is settled by the record, not by
+  the 2010 comparison the fact-checker rejected: Fast and Slow were not BPM
+  sorts (Appendix D), so the 0.93 tempo AUC is not circular.
 
 ### C.4 How valid are Spotify-style features?
 
@@ -809,8 +867,11 @@ numbers.
   unless the development set validates it.
 - **ReccoBeats is not a second opinion.** One set of M1 cut points serves both
   sources.
-- **Brightness needs a definition** (Q8): Spotify valence ignores lyrics, and
-  lyrics measurably raise valence agreement.
+- **Brightness needs a definition** (Q8, settled: sound and voice). Spotify
+  valence ignores lyrics, so the settled target suits M1 better than the
+  proposal would have. Claude can't hear the track, so its brightness edge
+  over M1 rests on knowing the song; expect it mostly in the > 50k listener
+  band. The lyrics finding (sad vs calm) now bears on themes, not the cell.
 
 ### C.5 Conflicts between the reports, and how they were settled
 
@@ -834,3 +895,47 @@ numbers.
 - **Independent validation of ReccoBeats.**
 - **Human agreement on song-level lyric themes.**
 
+---
+
+## Appendix D — where the original playlists came from (2026-12-07)
+
+The owner didn't remember how the mood playlists were made ("I think Claude
+helped me sort them"), so the record was searched.
+
+**Provenance.**
+- The v4 taste profile header (`git show 1612ba6:taste_profile.md`, dated
+  2026-05-05) describes an "Apr 2026 library audit": 1,332 tracks in 14 mood
+  categories, 958 with Spotify audio features attached, "38 tracks reclassified
+  during AI review".
+- Those became the "-list" playlists (Fastlist, Sunlist… plus a dropped
+  Weirdlist), exported from Spotify via TuneMyMusic and flattened on 2026-05-10
+  (`5634d56`). The lost Sadlist was rebuilt from a text dump.
+- Hand edits followed: Sad was re-curated from a review sheet plus the Soaklist
+  (#5). Dance, Love and Slow were replaced by the owner's long-standing
+  playlists (#10). The current `mood_audit.csv` descends from those.
+- The April conversations aren't on disk; they were most likely in the Claude
+  app.
+
+**Sort test.** `inputs/existing_audit.csv` (the flattened playlists, 1,324
+tracks) was joined to `inputs/exportify.csv`; 957 tracks have Spotify features.
+A playlist made by sorting on a feature fills the top-N tracks by that feature
+almost entirely (N = the playlist's size). Script:
+`scripts/archive/playlist_sort_test.py`.
+
+| Playlist | n | Closest feature (AUC) | Top-N filled by members | Reading |
+|---|---|---|---|---|
+| Dance | 249 | danceability (0.95) | 88% | Feature-driven; mostly hip-hop. Replaced in #10 |
+| Fast | 448 | tempo (0.86) | 83% | Tempo-related, not a sort |
+| Dark | 115 | valence, low (0.91) | 67% | Hand-picked |
+| Slow | 338 | tempo, low (0.69) | 67% | Not a tempo sort |
+| Hype | 72 | energy (0.94) | 57% | Hand-picked |
+| Sad | 50 | energy, low (0.95) | 42% | Hand-picked |
+| Sunny | 50 | valence (0.88) | 18% | Hand-picked |
+
+- **Fast and Slow overlap: 136 tracks.** Their median Spotify tempo is 166 BPM,
+  and 104 Slow tracks sit above 130 BPM. No BPM sort puts a track in both.
+- **Valence was overridden, mostly via Moody.** 123 of the 314 tracks with
+  valence > 0.6 sat in Dark, Sad or Moody, but only 7 in Dark or Sad
+  (Heartbreak, a theme, is left out). The April profile states the rule:
+  "When valence and lyrical/genre context disagree, lyrical context wins".
+  This rules out a pure feature cutoff, not feature-assisted curation.
