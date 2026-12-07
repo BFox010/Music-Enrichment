@@ -225,6 +225,13 @@ provenance using the project's existing names: `source`, `retrieved_at`,
 `pipeline_phase`, `confidence`. When the owner overrides one field, only that
 field changes source.
 
+Labelled fields also record `labeller_model`, the exact model ID that produced
+them (for example `claude-opus-5-5`), and `rubric_version`. Both are back-end
+only: stored and queryable, not shown on the dashboard. Models change, so this
+keeps a later model change detectable and limits a re-label to the tracks it
+affects (owner decision, 2026-12-07). Owner overrides and baselines leave
+`labeller_model` empty.
+
 ### 4.1 Sound — computed, not labelled
 
 | Field | Definition |
@@ -532,7 +539,9 @@ the frozen rubric.
    - schema and vocabulary;
    - exactly one primary or an explicit abstention;
    - IDs belong to the chunk, with no duplicates or foreign IDs;
-   - the packet hash matches.
+   - the packet hash matches;
+   - `labeller_model` and `rubric_version` are present and the same on every
+     verdict in the chunk.
 5. Progress is rebuilt from validated verdict files, not a separate counter.
 6. *Option needing the owner's OK (Q7):* run each chunk in a fresh subagent that
    gets only the rubric and the packet. This removes cross-chunk contamination
@@ -561,14 +570,17 @@ values; they always win.
 - **New tracks:** each pipeline run queues new or re-identified tracks into a
   new chunk. Until they're labelled, they show as **unlabelled** on the charts,
   never silently missing.
-- **Versioning:** every label records its `rubric_version`; a rubric change
-  re-labels only what it affects.
+- **Versioning:** every label records its `rubric_version` and
+  `labeller_model` (§4); a rubric change re-labels only what it affects. What
+  to do when the model changes (keep old labels, or re-label everything with
+  the new one) is deferred; the stamp keeps either option open.
 - **Dashboard:**
   - shares by the chosen counting rule;
   - subgenres and secondary mood as drill-downs;
   - the energy × brightness map;
   - coverage and source shown per chart;
-  - provenance per field in track detail.
+  - provenance per field in track detail (source only; `labeller_model` stays
+    back-end).
 - **Retire:** the centroid classifier; the genre map as decider (it lives on
   inside G1); and old `mood_tags` / `genres` as chart inputs. They are kept in
   the data for one release so the switch can be undone.
