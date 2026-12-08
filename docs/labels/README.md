@@ -37,3 +37,15 @@ Give labellers only the evidence packets. Existing mood labels, derived genres,
 curation, and listening history are excluded. The Discogs `genres` field contains
 release-level vendor evidence. Keep owner test answers outside the repository
 until scoring.
+
+## Owner forms
+
+`scripts/build_owner_form.py --ids <set>.csv --out <file>.xlsx` writes a blind
+spreadsheet: artist, title, album, year and a play link, then answer columns
+with drop-down lists from `scripts/label_vocab.py` (the rubric's vocabulary, one
+copy). Rows are shuffled with a fixed seed. Write development forms anywhere;
+write the **test** form outside the repository, and keep the answers there until
+scoring (plan §6.2).
+
+`packets/dev/` holds the development set's packets, built from the pinned
+snapshot.
