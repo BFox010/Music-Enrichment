@@ -1,5 +1,5 @@
 /* Presentational chart components. All styling via themes.css classNames + CSS vars. */
-const { useMemo, useState, useRef, useLayoutEffect } = React;
+const { useMemo, useState, useRef, useLayoutEffect, useEffect } = React;
 
 /* ── mood colour identity ──
    Pinned by name, not by rank position like genres: a mood must be the same
@@ -507,15 +507,21 @@ function AudioFeatureExtremes({ tracks, isInWindow = () => true, n = 100 }) {
 }
 
 /* ── Mood distribution ── */
-function MoodBars({ items, max, activeKey, onPick }) {
+function MoodBars({ items, max, total, rest, activeKey, onPick }) {
   /* Each bar splits the hand-labelled share (OWNER_MOOD_SOURCES) from the model
      share (Claude or classifier). Model sources label at different rates and in
-     different vocabularies; unsplit, their habits read as facts about your taste. */
+     different vocabularies; unsplit, their habits read as facts about your taste.
+     total: labelled plays, for shares. rest: mood -> share (0–1) elsewhere in history, drawn as a tick. */
   const ref = useFlipRows(items.map((m) => m.key).join("|"));
+  // One scale for fills and ticks, so a larger share elsewhere never sits left of a smaller one now.
+  const top = Math.max(max || 0, ...(rest && total ? items.map((m) => (rest[m.key] || 0) * total) : []));
   return (
     <div className="moods" ref={ref}>
-      {items.map((m) => {
-        const pct = (v) => (max ? (v / max) * 100 : 0);
+      {items.map((m, i) => {
+        const pct = (v) => (top ? Math.min(100, (v / top) * 100) : 0);
+        const share = total ? m.value / total : null;
+        const was = rest && rest[m.key] != null ? rest[m.key] : null;
+        const lift = share != null && was != null ? Math.round((share - was) * 100) : null;
         const owned = m.owned != null ? m.owned : m.value;
         const inferred = Math.max(0, m.value - owned);
         const inferredPct = m.value > 0 ? Math.round((inferred / m.value) * 100) : 0;
@@ -523,11 +529,12 @@ function MoodBars({ items, max, activeKey, onPick }) {
           <div
             key={m.key}
             data-flip-key={m.key}
-            className={"moodrow" + (activeKey === m.key ? " active" : "")}
-            style={{ "--mood": moodColor(m.key) }}
+            className={"moodrow" + (activeKey === m.key ? " active" : "") + (rest ? " compared" : "")}
+            style={{ "--mood": moodColor(m.key), "--i": i }}
             {...(onPick ? pressable(() => onPick(m.key), { pressed: activeKey === m.key }) : {})}
             title={`${m.key} — ${Math.round(m.value).toLocaleString()} plays`
-              + (inferred > 0 ? ` · ${inferredPct}% model-labelled (Claude or classifier)` : " · all hand-labelled")}
+              + (inferred > 0 ? ` · ${inferredPct}% model-labelled (Claude or classifier)` : " · all hand-labelled")
+              + (was != null ? ` · ${Math.round(was * 100)}% elsewhere in your history` : "")}
           >
             <span className="m-name">{m.key}</span>
             <div className="m-track">
@@ -540,8 +547,10 @@ function MoodBars({ items, max, activeKey, onPick }) {
                   opacity: 0.38,
                 }}
               ></div>
+              {was != null && total > 0 && <i className="m-tick" style={{ left: pct(was * total) + "%" }}></i>}
             </div>
-            <span className="m-val num">{Math.round(m.value).toLocaleString()}</span>
+            <span className="m-val num">{share != null ? Math.round(share * 100) + "%" : Math.round(m.value).toLocaleString()}</span>
+            {rest && <span className={"m-delta num" + (lift > 0 ? " up" : lift < 0 ? " down" : "")}>{lift == null ? "" : lift > 0 ? "+" + lift : lift < 0 ? "−" + -lift : "0"}</span>}
           </div>
         );
       })}
@@ -550,8 +559,16 @@ function MoodBars({ items, max, activeKey, onPick }) {
 }
 
 /* ── Genre donut (SVG) + legend ── */
-function GenreDonut({ items, total, colors, activeKey, onPick, size = 132 }) {
+function GenreDonut({ items, total, colors, activeKey, onPick, size = 132, active = true }) {
   const legendRef = useFlipRows(items.map((it) => it.key).join("|"));
+  const [hover, setHover] = useState(null);
+  // Waits for the page to be shown: the page stays mounted under display:none.
+  const [drawn, setDrawn] = useState(false);
+  useEffect(() => {
+    if (!active || drawn || !items.length) return;
+    const id = requestAnimationFrame(() => setDrawn(true));
+    return () => cancelAnimationFrame(id);
+  }, [active, drawn, items.length]);
   const r = size / 2;
   const stroke = size * 0.17;
   const radius = r - stroke / 2 - 1;
@@ -575,21 +592,27 @@ function GenreDonut({ items, total, colors, activeKey, onPick, size = 132 }) {
               cx={r} cy={r} r={radius} fill="none"
               stroke={colors[s.key] || "var(--accent)"}
               strokeWidth={activeKey === s.key ? stroke + 3 : stroke}
-              strokeDasharray={`${Math.max(s.dash - 1.5, 0)} ${circ}`}
-              strokeDashoffset={-s.offset}
-              style={{ transition: "stroke-width .2s, stroke-dasharray .5s", cursor: "pointer", opacity: activeKey && activeKey !== s.key ? 0.4 : 1 }}
+              strokeDasharray={`${drawn ? Math.max(s.dash - 1.5, 0) : 0} ${circ}`}
+              strokeDashoffset={drawn ? -s.offset : 0}
+              style={{ transition: "stroke-width .2s, stroke-dasharray .9s cubic-bezier(.3,.7,.2,1), stroke-dashoffset .9s cubic-bezier(.3,.7,.2,1), opacity .2s", cursor: "pointer",
+                opacity: (hover || activeKey) && (hover || activeKey) !== s.key ? 0.35 : 1 }}
               onClick={() => onPick && onPick(s.key)}
+              onMouseEnter={() => setHover(s.key)} onMouseLeave={() => setHover(null)}
             />
           ))}
         </svg>
         <div className="donut-center">
-          <div className="dc-num num">{items.length}</div>
-          <div className="dc-lab">genres</div>
+          {(() => {
+            const c = segs.find((s) => s.key === (hover || activeKey)) || segs[0];
+            if (!c) return <><div className="dc-num num">0</div><div className="dc-lab">genres</div></>;
+            return <><div className="dc-num num">{Math.round(c.frac * 100)}%</div><div className="dc-lab" style={{ color: colors[c.key] }}>{c.key}</div></>;
+          })()}
         </div>
       </div>
       <div className="donut-legend" ref={legendRef}>
         {segs.map((s) => (
           <div key={s.key} data-flip-key={s.key} className={"glegend" + (activeKey === s.key ? " active" : "")}
+               onMouseEnter={() => setHover(s.key)} onMouseLeave={() => setHover(null)}
                {...(onPick ? pressable(() => onPick(s.key), { pressed: activeKey === s.key }) : {})}>
             <span className="sw" style={{ background: colors[s.key] }}></span>
             <span className="gname">{s.key}</span>
@@ -597,6 +620,100 @@ function GenreDonut({ items, total, colors, activeKey, onPick, size = 132 }) {
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+/* ── Genre & Moods story ── */
+const _andList = (xs) => (xs.length < 2 ? xs : [...xs.slice(0, -1).flatMap((x, i) => (i ? [", ", x] : [x])), " and ", xs[xs.length - 1]]);
+const _pts = (lift) => (lift > 0 ? "+" : "−") + Math.abs(lift * 100).toFixed(1);
+
+/* Headline from the charts' own top genre and moods; the sentence and the shift chart from
+   soundStory(): focus is the timeframe, or the anchor year when the timeframe is all time. */
+function SoundHero({ tfLabel, topGenre, topMoods, story, focusLabel, versus, restPhrase, genreColors, onMood, onGenre }) {
+  const colorOf = (s) => (s.kind === "mood" ? moodColor(s.key) : genreColors[s.key] || "var(--accent)");
+  const tag = (s) => (
+    <b key={s.kind + s.key} className="snd-tag" style={{ "--c": colorOf(s) }}
+       {...pressable(() => (s.kind === "mood" ? onMood : onGenre)(s.key), { label: "Filter by " + s.key })}>{s.key}</b>
+  );
+  const tagged = (shift, kind) => (story ? shift.map((r) => ({ ...r, kind })) : []);
+  const ups = [...tagged(story ? story.genreShift.up : [], "genre"), ...tagged(story ? story.moodShift.up : [], "mood")].sort((a, b) => b.lift - a.lift).slice(0, 3);
+  const downs = [...tagged(story ? story.genreShift.down : [], "genre"), ...tagged(story ? story.moodShift.down : [], "mood")].sort((a, b) => a.lift - b.lift).slice(0, 2);
+  const rows = [...ups, ...downs].sort((a, b) => b.lift - a.lift);
+  const compared = !!story && (story.moodCompared || story.genreCompared);
+  const moods = topMoods.map((key) => ({ key, kind: "mood" }));
+  const moodPhrase = moods.length > 0 && <>most often {_andList(moods.map(tag))}</>;
+  const sentence = ups.length && downs.length
+    ? <>{focusLabel} leans toward {_andList(ups.map(tag))} {versus}, with less {_andList(downs.map(tag))}.</>
+    : ups.length ? <>{focusLabel} leans toward {_andList(ups.map(tag))} {versus}.</>
+    : downs.length ? <>{focusLabel} has less {_andList(downs.map(tag))} {versus}.</>
+    : <>{focusLabel} sounds much like {restPhrase}.</>;
+  return (
+    <section className="block card snd-hero">
+      <div className="snd-grid">
+        <div className="tx-hero-text">
+          <span className="season-kicker">Your sound · {tfLabel}</span>
+          <h2 className="season-headline snd-head">
+            {topGenre ? <>{tag({ key: topGenre, kind: "genre" })}{moodPhrase && <>, {moodPhrase}</>}</>
+              : moodPhrase ? <>Most often {_andList(moods.map(tag))}</> : "Your sound"}
+          </h2>
+          {compared && <p className="season-vibe">{sentence}</p>}
+        </div>
+        {compared && rows.length > 0 && (
+          <figure className="snd-shift" aria-label={`What moved: ${focusLabel} against ${restPhrase}`}>
+            <figcaption className="snd-shift-cap">What moved · share of plays, points</figcaption>
+            {(() => {
+              const top = Math.max(...rows.map((r) => Math.abs(r.lift)));
+              return rows.map((r, i) => (
+                <div key={r.kind + r.key} className={"snd-row " + (r.lift > 0 ? "up" : "down")} style={{ "--c": colorOf(r), "--w": Math.abs(r.lift) / top, "--i": i }}
+                     {...pressable(() => (r.kind === "mood" ? onMood : onGenre)(r.key), { label: `Filter by ${r.key}, ${_pts(r.lift)} points` })}>
+                  <span className="snd-name">{r.key}</span>
+                  <span className="snd-bar"><i /></span>
+                  <span className="snd-val num">{_pts(r.lift)}</span>
+                </div>
+              ));
+            })()}
+          </figure>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/* Two 100% bars: genre shares of the focus period over the rest. Both bars use one set of seven
+   genres (largest on either side), so a genre keeps its colour and place; the rest fold into Other. */
+function GenreCompare({ story, colors, focusLabel, restLabel, activeKey, onPick }) {
+  if (!story || !story.genreCompared) return null;
+  const keys = [...story.genres].sort((a, b) => Math.max(b.share, b.rest) - Math.max(a.share, a.rest)).slice(0, 7).map((r) => r.key);
+  const segs = keys.map((key) => story.genres.find((r) => r.key === key));
+  const others = story.genres.filter((r) => !keys.includes(r.key));
+  const other = { key: "Other", share: others.reduce((s, r) => s + r.share, 0), rest: others.reduce((s, r) => s + r.rest, 0) };
+  if (other.share > 0.001 || other.rest > 0.001) segs.push(other);
+  const pc = (v) => Math.round(v * 100) + "%";
+  const bar = (label, field) => (
+    <div className="gc-row">
+      <span className="gc-label">{label}</span>
+      <div className="gc-bar">
+        {segs.filter((s) => s[field] >= 0.001).map((s) => (
+          <span key={s.key} className={"gc-seg" + (s.key === "Other" ? " other" : "") + (activeKey && activeKey !== s.key ? " dim" : "")}
+                style={{ width: s[field] * 100 + "%", background: colors[s.key] || "var(--accent)" }}
+                title={`${s.key} ${pc(s[field])}`}
+                {...(s.key !== "Other" ? pressable(() => onPick(s.key), { label: `Filter by ${s.key}, ${pc(s[field])} ${label}` }) : {})}>
+            {s[field] >= 0.09 ? pc(s[field]) : ""}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+  return (
+    <div className="gc">
+      {bar(focusLabel, "share")}
+      {bar(restLabel, "rest")}
+      <ul className="gc-key" aria-label={`Genre shares, ${focusLabel} then ${restLabel}`}>
+        {segs.map((s) => (
+          <li key={s.key}><i style={{ background: colors[s.key] || "var(--accent)" }}></i>{s.key} <span className="num">{pc(s.share)} · {pc(s.rest)}</span></li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -647,4 +764,4 @@ function CoverageBars({ rows, total }) {
   );
 }
 
-Object.assign(window, { MOOD_COLORS, moodColor, pressable, HBars, TrackList, HourChart, DowChart, Seasons, MoodBars, GenreDonut, TagCloud, CoverageBars, DrillPanel });
+Object.assign(window, { MOOD_COLORS, moodColor, pressable, HBars, TrackList, HourChart, DowChart, Seasons, MoodBars, GenreDonut, SoundHero, GenreCompare, TagCloud, CoverageBars, DrillPanel });
