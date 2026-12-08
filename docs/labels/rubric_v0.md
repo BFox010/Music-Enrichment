@@ -144,7 +144,7 @@ confidence.
 
 | Field | Values | Rules |
 |---|---|---|
-| `themes` | 0–2 of: love, heartbreak, flex, party, introspection, struggle, storytelling, empowerment, *violence / death (candidate)* | What the words are about. Only from the lyrics or a confident memory of them. |
+| `themes` | 0–2 of: love, heartbreak, flex, party, introspection, struggle, storytelling, empowerment, violence / death (the last is a candidate, for the owner to keep or drop) | What the words are about. Only from the lyrics or a confident memory of them. |
 | `themes_basis` | `lyrics` / `memory` / `none` | Where the themes came from. `none` means `themes` is empty. |
 | `texture` | 0–3 of: heavy bass, groovy, dreamy, acoustic, double-time | How it sounds, beyond the grid. |
 
@@ -207,3 +207,6 @@ tracks are never anchors.
 
 - **v0** (2026-12-07): first draft from plan §4 and the owner's Q1/Q8 answers.
   Waiting on Q3 (Hip-Hop split), Q4 (names) and the first development round.
+- **v0, wording fix** (2026-12-08): the candidate theme is spelled `violence /
+  death` in the list. A labeller had copied "(candidate)" into a verdict; the
+  validator caught it. No rule changed.
