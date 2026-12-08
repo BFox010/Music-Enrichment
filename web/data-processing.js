@@ -934,3 +934,53 @@ function tracksStory(rows, playOf, points = 48) {
     curve,
   };
 }
+
+/* Mood/genre shares (0–1 of labelled plays, split evenly across labels as on the charts) of a focus
+   period vs the rest (all minus focus). rest and lift stay null unless both sides hold minRest
+   labelled plays and no track has more focus plays than all (track and scrobble files out of step). */
+function soundStory(tracks, focusOf, allOf, minRest = 25) {
+  const mk = () => ({ f: {}, r: {}, fT: 0, rT: 0 });
+  const m = mk(), g = mk();
+  const add = (a, labels, fp, rp) => {
+    if (!labels || !labels.length || (fp <= 0 && rp <= 0)) return;
+    for (const l of labels) {
+      a.f[l] = (a.f[l] || 0) + fp / labels.length;
+      a.r[l] = (a.r[l] || 0) + rp / labels.length;
+    }
+    a.fT += fp;
+    a.rT += rp;
+  };
+  let focusPlays = 0, restPlays = 0, skewed = false;
+  for (const t of tracks) {
+    const fp = focusOf(t) || 0;
+    const all = allOf(t) || 0;
+    if (fp > all) skewed = true;
+    const rp = Math.max(0, all - fp);
+    focusPlays += fp;
+    restPlays += rp;
+    add(m, t.moods, fp, rp);
+    add(g, t.genres, fp, rp);
+  }
+  const comparable = (a) => !skewed && a.fT >= minRest && a.rT >= minRest;
+  const rows = (a) => Object.keys(a.f).filter((key) => a.f[key] > 0 || a.r[key] > 0).map((key) => {
+    const share = a.fT ? a.f[key] / a.fT : 0;
+    const rest = comparable(a) ? a.r[key] / a.rT : null;
+    return { key, share, rest, lift: rest == null ? null : share - rest };
+  }).sort((x, y) => y.share - x.share || x.key.localeCompare(y.key));
+  // A shift worth a sentence: at least 1 point, on a label holding 3% of either side. EPS keeps
+  // exact one-point moves, which float subtraction lands just under 0.01.
+  const EPS = 1e-9;
+  const shifts = (rs) => {
+    const c = rs.filter((x) => x.lift != null && Math.max(x.share, x.rest) >= 0.03 - EPS && Math.abs(x.lift) >= 0.01 - EPS);
+    return {
+      up: c.filter((x) => x.lift > 0).sort((x, y) => y.lift - x.lift).slice(0, 3),
+      down: c.filter((x) => x.lift < 0).sort((x, y) => x.lift - y.lift).slice(0, 2),
+    };
+  };
+  const moods = rows(m), genres = rows(g);
+  return {
+    focusPlays, restPlays, moods, genres,
+    moodCompared: comparable(m), genreCompared: comparable(g),
+    moodShift: shifts(moods), genreShift: shifts(genres),
+  };
+}

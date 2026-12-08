@@ -662,6 +662,17 @@ function App() {
   }, [filtered, playOf]);
 
   const genreColors = genreColorMap;
+  // Genre & Moods compares a focus period with the rest of history: the timeframe, or this year
+  // when the timeframe is all time.
+  const sound = useMemo(() => {
+    const focusTf = timeframe === "all" ? "year_this" : timeframe;
+    return soundStory(filtered, (t) => playInWindow(t, focusTf), (t) => t.play || 0);
+  }, [filtered, timeframe]);
+  const soundLabels = timeframe === "all"
+    ? { focus: String(ANCHOR.curYear), rest: `Before ${ANCHOR.curYear}`, versus: "compared with the years before", restPhrase: "the years before" }
+    : { focus: _tfLabel(timeframe), rest: "Rest of history", versus: "compared with the rest of your history", restPhrase: "the rest of your history" };
+  const moodRest = useMemo(() => (timeframe === "all" || !sound.moodCompared ? null
+    : Object.fromEntries(sound.moods.map((r) => [r.key, r.rest]))), [sound, timeframe]);
   const meta = data.meta;
   // The Listening Map's year picker, from the scrobbles already loaded, so it
   // needn't ask /api/time-of-day for the list first. Never the sample's years.
@@ -944,17 +955,22 @@ function App() {
 
         {/* ── PAGE: Genre & Moods ─────────────────────────────────── */}
         <div style={{ display: on("genres") ? "" : "none" }}>
+          <SoundHero tfLabel={_tfLabel(timeframe)} topGenre={agg.genresTop.find((g) => g.key !== "Other")?.key}
+            topMoods={agg.moods.slice(0, 2).map((m) => m.key)} story={sound} focusLabel={soundLabels.focus} versus={soundLabels.versus} restPhrase={soundLabels.restPhrase}
+            genreColors={genreColors} onMood={(k) => setFilter("mood", k)} onGenre={(k) => setFilter("genre", k)} />
           <section className="block">
             <div className="grid g-2">
               <div className="card">
                 <div className="card-head"><h3 className="card-title">Mood spectrum</h3><span className="card-meta">share of plays · click to filter</span></div>
-                <p className="tag-caption">Each play is shared evenly across a track's moods. {unlabelledPlays(agg.totalPlays, agg.moodTaggedPlays, "mood")}</p>
-                <MoodBars items={agg.moods} max={agg.maxMood} activeKey={filters.mood} onPick={(k) => setFilter("mood", k)} />
+                <p className="tag-caption">Each play is shared evenly across a track's moods. {unlabelledPlays(agg.totalPlays, agg.moodTaggedPlays, "mood")}
+                  {moodRest && <> The tick marks each mood's share in the rest of your history.</>}</p>
+                <MoodBars items={agg.moods} max={agg.maxMood} total={agg.moodTaggedPlays} rest={moodRest} activeKey={filters.mood} onPick={(k) => setFilter("mood", k)} />
               </div>
               <div className="card">
                 <div className="card-head"><h3 className="card-title">Genre balance</h3><span className="card-meta">share of plays · click to filter</span></div>
                 <p className="tag-caption">Each play is shared evenly across a track's genres. Shares are of labelled plays. {unlabelledPlays(agg.totalPlays, agg.genreTaggedPlays, "genre")}</p>
-                <GenreDonut items={agg.genresTop} total={agg.genreTotal} colors={genreColors} activeKey={filters.genre} onPick={(k) => k !== "Other" && setFilter("genre", k)} />
+                <GenreDonut items={agg.genresTop} total={agg.genreTotal} colors={genreColors} activeKey={filters.genre} onPick={(k) => k !== "Other" && setFilter("genre", k)} size={176} active={on("genres")} />
+                <GenreCompare story={sound} colors={genreColors} focusLabel={soundLabels.focus} restLabel={soundLabels.rest} activeKey={filters.genre} onPick={(k) => setFilter("genre", k)} />
               </div>
             </div>
           </section>

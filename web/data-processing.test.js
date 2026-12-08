@@ -668,3 +668,56 @@ test("tracksStory: the half point is on the curve, and unknown artists aren't co
   assert.ok(s.curve.some(([x, y]) => x === 0.25 && y === 10 / 13));
   assert.equal(s.artists, 1);
 });
+
+test("soundStory: focus against the rest, split across labels", () => {
+  const tracks = [
+    { moods: ["Happy", "Sunny"], genres: ["Pop"], f: 30, all: 60 },
+    { moods: ["Dark"], genres: ["Rock"], f: 0, all: 90 },
+    { moods: [], genres: ["Pop", "Rock"], f: 12, all: 12 },
+  ];
+  const s = soundStory(tracks, (t) => t.f, (t) => t.all);
+  assert.equal(s.focusPlays, 42);
+  assert.equal(s.restPlays, 120);
+  const mood = Object.fromEntries(s.moods.map((r) => [r.key, r]));
+  assert.equal(mood.Happy.share, 0.5);
+  assert.equal(mood.Dark.share, 0);
+  assert.equal(mood.Happy.rest, 15 / 120);
+  assert.equal(mood.Dark.rest, 90 / 120);
+  const genre = Object.fromEntries(s.genres.map((r) => [r.key, r]));
+  assert.equal(genre.Pop.share, 36 / 42);
+  assert.equal(genre.Rock.rest, 90 / 120);
+  assert.deepEqual(s.moodShift.up.map((r) => r.key), ["Happy", "Sunny"]);
+  assert.deepEqual(s.moodShift.down.map((r) => r.key), ["Dark"]);
+  assert.equal(s.moods[0].key, "Happy");
+});
+
+test("soundStory: no comparison when the rest is too small", () => {
+  const s = soundStory([{ moods: ["Sad"], genres: ["Jazz"], f: 30, all: 31 }], (t) => t.f, (t) => t.all);
+  assert.equal(s.moods[0].rest, null);
+  assert.equal(s.moods[0].lift, null);
+  assert.equal(s.moodCompared, false);
+  assert.deepEqual(s.moodShift, { up: [], down: [] });
+});
+
+test("soundStory: unlabelled focus plays aren't a shift, and each dimension stands alone", () => {
+  const s = soundStory([
+    { moods: [], genres: ["Pop"], f: 30, all: 30 },
+    { moods: ["Dark"], genres: ["Rock"], f: 0, all: 30 },
+  ], (t) => t.f, (t) => t.all);
+  assert.equal(s.moodCompared, false);
+  assert.equal(s.genreCompared, true);
+  assert.deepEqual(s.moodShift, { up: [], down: [] });
+  assert.deepEqual(s.genreShift.up.map((r) => r.key), ["Pop"]);
+});
+
+test("soundStory: an exact one-point move counts; out-of-step files compare nothing", () => {
+  const rows = [
+    { moods: ["A"], genres: ["G"], f: 3, all: 5 },
+    { moods: ["B"], genres: ["G"], f: 97, all: 195 },
+  ];
+  const s = soundStory(rows, (t) => t.f, (t) => t.all);
+  assert.deepEqual(s.moodShift.up.map((r) => r.key), ["A"]);
+  const k = soundStory([{ moods: ["A"], genres: ["G"], f: 40, all: 30 }, { moods: ["B"], genres: ["H"], f: 0, all: 40 }], (t) => t.f, (t) => t.all);
+  assert.equal(k.moodCompared, false);
+  assert.equal(k.genreCompared, false);
+});
