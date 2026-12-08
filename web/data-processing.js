@@ -935,11 +935,9 @@ function tracksStory(rows, playOf, points = 48) {
   };
 }
 
-/* Mood and genre shares of a focus period against the rest of history; focusOf/allOf give a
-   track's plays and rest is all minus focus. Shares (0–1) are of labelled plays, each play split
-   evenly across a track's labels, as on the charts. A dimension is compared only when both sides
-   hold minRest labelled plays and no track has more focus plays than plays in all (files out of
-   step); otherwise its rest and lift are null. */
+/* Mood/genre shares (0–1 of labelled plays, split evenly across labels as on the charts) of a focus
+   period vs the rest (all minus focus). rest and lift stay null unless both sides hold minRest
+   labelled plays and no track has more focus plays than all (track and scrobble files out of step). */
 function soundStory(tracks, focusOf, allOf, minRest = 25) {
   const mk = () => ({ f: {}, r: {}, fT: 0, rT: 0 });
   const m = mk(), g = mk();
