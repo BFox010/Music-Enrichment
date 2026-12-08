@@ -19,6 +19,20 @@ chunks and the manifest in a non-empty directory. Use `--allow-drift` to build
 from a tracks file whose hash differs from the pin. The manifest records the
 hash of the input used for the build.
 
+## Owner label sets
+
+`gold/test_ids.csv` (150) and `gold/dev_ids.csv` (100) come from
+`scripts/draw_label_sets.py`. The draw is seeded, so re-running it on the pinned
+snapshot gives the same IDs. Each play band gets a fixed quota; within a band
+the tracks are spread across period, listener band and G0 family.
+`selection_prob` weights share estimates at scoring.
+
+The test IDs are committed before anyone labels them. Test tracks never become
+rubric anchors, review-queue items or development examples. The ten Q3 Hip-Hop
+tracks are excluded from both sets.
+
+## Rules for labellers
+
 Give labellers only the evidence packets. Existing mood labels, derived genres,
 curation, and listening history are excluded. The Discogs `genres` field contains
 release-level vendor evidence. Keep owner test answers outside the repository
