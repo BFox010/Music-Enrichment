@@ -17,11 +17,11 @@ def test_exact_mcnemar_known_discordances():
 
 
 def test_adjacency_counts_same_and_edge_but_skips_diagonals():
-    assert adjacent("Cruising", "Cruising")
-    assert adjacent("Cruising", "Brooding")
-    assert adjacent("Cruising", "Driving")
-    assert not adjacent("Cruising", "Aggressive")
-    assert not adjacent("Aggressive", "Melancholy")
+    assert adjacent("Easy", "Easy")
+    assert adjacent("Easy", "Moody")
+    assert adjacent("Easy", "Hype")
+    assert not adjacent("Easy", "Intense")
+    assert not adjacent("Intense", "Somber")
     assert not adjacent("unknown", "unknown")
 
 
@@ -85,13 +85,13 @@ def test_cli_compares_multiple_files_and_flags_exact_paired_lead(tmp_path):
                       + "".join(f"{cid},top,2023-24,<10k,0.5\n" for cid in ids), encoding="utf-8")
     owner = tmp_path / "owner.csv"
     owner.write_text("canonical_track_id,genre_primary,mood_primary,sure\n"
-                     + "".join(f"{cid},Pop,Cruising,sure\n" for cid in ids[:-1])
+                     + "".join(f"{cid},Pop,Easy,sure\n" for cid in ids[:-1])
                      + "6,,,unsure\n", encoding="utf-8")
     first = jsonl("claude.jsonl", [{"id": cid, "labeller_model": "test-model", "genre_primary": "Pop",
-                                  "mood_primary": "Cruising"} for cid in ids])
+                                  "mood_primary": "Easy"} for cid in ids])
     second = jsonl("baselines.jsonl", [
         {"id": cid, "baseline": "G0", "genre_primary": "Hip-Hop"} for cid in ids
-    ] + [{"id": cid, "baseline": "M0", "mood_primary": "Driving"} for cid in ids])
+    ] + [{"id": cid, "baseline": "M0", "mood_primary": "Hype"} for cid in ids])
     out = tmp_path / "report.md"
     assert main(["--owner", str(owner), "--set", str(sample), "--labels", str(first), str(second),
                  "--tracks", str(tracks), "--scrobbles", str(scrobbles), "--out", str(out)]) == 0
@@ -109,9 +109,9 @@ def test_owner_unknown_is_excluded_and_mixed_matches():
 
     rows = [{"canonical_track_id": cid, "owner": {"mood_primary": answer},
              "weights": {"track": 1, "play": 1}}
-            for cid, answer in (("a", "unknown"), ("b", "mixed"), ("c", "Chill"))]
-    verdicts = {"a": {"mood_primary": "Chill"}, "b": {"mood_primary": "mixed"},
-                "c": {"mood_primary": "Chill"}}
+            for cid, answer in (("a", "unknown"), ("b", "mixed"), ("c", "Mellow"))]
+    verdicts = {"a": {"mood_primary": "Mellow"}, "b": {"mood_primary": "mixed"},
+                "c": {"mood_primary": "Mellow"}}
     selected = _layer_rows(rows, verdicts, "Mood")
     assert [r["canonical_track_id"] for r in selected] == ["b", "c"]
     assert _agreement(selected, "track", "Mood")["Exact cell"] == 1.0

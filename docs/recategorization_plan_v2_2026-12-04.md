@@ -280,11 +280,11 @@ allowed.
 
 | | Dark | Neutral | Bright |
 |---|---|---|---|
-| **High energy** | Aggressive | Driving | Euphoric |
-| **Mid energy** | Brooding | Cruising | Feel-good |
-| **Low energy** | Melancholy | Chill | Warm |
+| **High energy** | Intense | Hype | Uplifting |
+| **Mid energy** | Moody | Easy | Upbeat |
+| **Low energy** | Somber | Mellow | Cozy |
 
-The names are placeholders for the owner (Q4). Why a grid:
+The owner chose the names on 2026-12-09 (Q4). Why a grid:
 
 - every label means one thing on two named axes;
 - it gives meaningful partial credit: an adjacent cell is a near miss, not a
@@ -296,8 +296,8 @@ The names are placeholders for the owner (Q4). Why a grid:
 prompt:
 
 - Rate the mood the music **expresses** (perceived), not what you feel or what
-  it reminds you of. A sad song that comforts you is still Melancholy or
-  Brooding; nostalgia never moves the cell.
+  it reminds you of. A sad song that comforts you is still Somber or
+  Moody; nostalgia never moves the cell.
 - **Brightness is judged from the sound and the vocal delivery; the words
   never move the cell** (owner, Q8). "Pumped Up Kicks" and "Hey Ya!" are
   upbeat despite their lyrics. The words go to `themes`. This reverses the
@@ -305,8 +305,8 @@ prompt:
   labels on bright-sounding tracks are expected disagreements, not errors.
 - Energy is not tempo. A half-time trap track can be high energy with a slow
   feel.
-- "Adjacent" means a cell **sharing an edge** (Cruising's four neighbours), not
-  a diagonal. Under diagonal adjacency every cell touches Cruising, and random
+- "Adjacent" means a cell **sharing an edge** (Easy's four neighbours), not
+  a diagonal. Under diagonal adjacency every cell touches Easy, and random
   guessing already scores 60%; with edges only it's 41%.
 - The old **Moody** label maps to the dark column with low confidence, not one
   cell; its features span the brightness axis (valence AUC 0.60).
@@ -417,11 +417,11 @@ and per listener band and per play band.
   test labels would produce and the shares each labeller produces, per family /
   cell, overall and per period. Random errors cancel in a share; systematic ones
   move charts, and this is what catches them.
-- **Confusion directionality:** errors that always go one way (Cruising read as
-  Chill every time). Two are pre-registered for M1 from the literature:
-  Aggressive read as Driving/Euphoric (tense, loud music gets high valence:
+- **Confusion directionality:** errors that always go one way (Easy read as
+  Mellow every time). Two are pre-registered for M1 from the literature:
+  Intense read as Hype/Uplifting (tense, loud music gets high valence:
   Spotify put 75 of 167 tense songs in the happy quadrant), and confusion along
-  the Melancholy / Chill / Warm row (audio models confuse sad and calm 33–38%
+  the Somber / Mellow / Cozy row (audio models confuse sad and calm 33–38%
   of the time).
 - **Confidence calibration:** does Claude's per-field confidence predict its
   errors on the development set? If not, confidence is ignored downstream.
@@ -516,7 +516,7 @@ per-tag provenance, #179), #186 (mood gate, #180), #184 (Discogs, #181), #187
 1. The owner answers Q2–Q4 (Q1 is settled, Appendix D) and does the Hip-Hop test.
 2. Claude drafts `rubric_v0.md`:
    - families and grid with definitions;
-   - decision rules (what makes a track Brooding vs Melancholy, when to use
+   - decision rules (what makes a track Moody vs Somber, when to use
      `mixed`);
    - how to weigh track-, album- and artist-level evidence;
    - when to abstain.
@@ -681,7 +681,7 @@ downstream treats a proposal as settled.
 | 1 | Were the original mood playlists built by sorting on Exportify features? | **Settled by the record** | No. They came from a Claude-assisted April 2026 audit with hand edits; no playlist shows a sort cutoff. Only the old Dancelist looks feature-driven (replaced in #10), so §2.4's Dance row is circular; the others are not. |
 | 2 | Tracks in both Fast and Slow: did you mean "fast hats, slow feel"? | Proposed | "Fast tempo, slow **emotional** weight", the April profile's own words. They count as mood-grid evidence, not `double_time` truth (§2.2, §6.4). |
 | 3 | Can you place ten Hip-Hop favourites into sound-based splits without hesitating? | **Open: owner task** (~5 min) | — |
-| 4 | Rename or edit the 3 × 3 mood grid and the genre family list. | **Open: owner task** | — |
+| 4 | Rename or edit the 3 × 3 mood grid and the genre family list. | **Grid names settled 2026-12-09** (Intense · Hype · Uplifting / Moody · Easy · Upbeat / Somber · Mellow · Cozy); family list still open | — |
 | 5 | Are the pre-registered bars in §6.4 right? (Change them now, not after the test.) | Proposed | Keep as written, with the §6.4 tempo row now scored on owner `double_time` labels. |
 | 6 | Owner-time budget (§9), or the smaller minimum of 60 development / 100 test? | Proposed | Keep ~100 development / ~150 test (~9 h). The smaller minimum doesn't work: the 80–100 re-label (§6.1) is drawn from the development set. |
 | 7 | May labelling run in per-chunk subagents? | Proposed | Yes, as Stage 6 step 6 describes: rubric and packet only, with seeded development tracks catching drift. |
@@ -861,7 +861,7 @@ numbers.
   most likely result is energy from M1 and brightness from Claude. Without
   pre-registering it, an all-or-nothing gate would either throw away a valid
   energy measure or ship a weak brightness one.
-- **Two directional checks on M1** are pre-registered: Aggressive read as
+- **Two directional checks on M1** are pre-registered: Intense read as
   bright, and the low-energy row.
 - **Danceability is not used** for the Groovy texture or any mood decision
   unless the development set validates it.

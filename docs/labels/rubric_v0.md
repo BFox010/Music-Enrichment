@@ -1,7 +1,7 @@
 # Labelling rubric — v0 (draft)
 
-**Status:** draft for the owner's review. Not frozen. Names in *italics* are
-placeholders until the owner answers Q4. The Hip-Hop split waits for Q3.
+**Status:** draft for the owner's review. Not frozen. Mood-cell names were chosen
+by the owner (Q4, 2026-12-09). The Hip-Hop split waits for Q3.
 **Plan:** `docs/recategorization_plan_v2_2026-12-04.md` (§4 schema, §6 scoring).
 **Who uses it:** the owner (on the development and test forms) and Claude (in
 labelling sessions). The same rules apply to both; only the inputs differ.
@@ -80,13 +80,13 @@ an honest `unknown`: abstentions are counted and reported, never hidden.
 | `energy` | `high` / `mid` / `low` (must match the row of `mood_primary`) |
 | `brightness` | `dark` / `neutral` / `bright` (must match its column) |
 
-### 3.2 The grid *(names are placeholders, Q4)*
+### 3.2 The grid *(names chosen by the owner, Q4)*
 
 | | Dark | Neutral | Bright |
 |---|---|---|---|
-| **High energy** | *Aggressive*: menacing, harsh, confrontational | *Driving*: forceful, propulsive, intense without being hostile or joyful | *Euphoric*: elated, triumphant, celebratory |
-| **Mid energy** | *Brooding*: tense, ominous, heavy, unresolved | *Cruising*: steady, easy, matter-of-fact | *Feel-good*: warm, playful, sunny |
-| **Low energy** | *Melancholy*: sad, mournful, aching | *Chill*: calm, sparse, unhurried | *Warm*: tender, gentle, comforting |
+| **High energy** | *Intense*: menacing, harsh, confrontational | *Hype*: forceful, propulsive, pumped without being hostile or joyful | *Uplifting*: elated, triumphant, celebratory |
+| **Mid energy** | *Moody*: tense, ominous, heavy, unresolved | *Easy*: steady, relaxed, matter-of-fact | *Upbeat*: cheerful, playful, sunny |
+| **Low energy** | *Somber*: sad, mournful, aching | *Mellow*: calm, sparse, unhurried | *Cozy*: tender, gentle, comforting |
 
 ### 3.3 How to judge each axis
 
@@ -100,21 +100,21 @@ drive, vocal intensity.
 bright: harmony (minor, tense or major), timbre (murky or clear), and delivery
 (menacing, mournful, flat, playful or joyous).
 - **The words never move the cell** (Q8, owner, 2026-12-07). "Hey Ya!" is
-  Euphoric; "Pumped Up Kicks" is Feel-good or Cruising. Sad or violent lyrics go
+  Uplifting; "Pumped Up Kicks" is Upbeat or Easy. Sad or violent lyrics go
   to `themes` (§4).
 - **Perceived, not felt.** Rate the mood the music expresses. A sad song that
-  comforts you is still Melancholy. Nostalgia never moves the cell.
+  comforts you is still Somber. Nostalgia never moves the cell.
 
 ### 3.4 Close calls
 
 | Between | Decide by |
 |---|---|
-| Brooding vs Melancholy | Brooding has tension or menace and holds mid energy; Melancholy is sorrow at low energy. Ask: threat, or sadness? |
-| Aggressive vs Driving | Aggressive sounds hostile (distortion, snarled or shouted delivery, menacing minor riffs). Driving is just forceful. |
-| Euphoric vs Feel-good | Euphoric peaks: big, lifting, celebratory. Feel-good is relaxed happiness. |
-| Chill vs Warm | Warm has affection or tenderness in it; Chill is neutral calm. |
-| Chill vs Melancholy | Sad-sounding or just calm? Music-mood models confuse these most; when the voice carries sorrow, Melancholy. |
-| Cruising vs anything | Cruising is a real answer, not a default. Use it when the track is genuinely neither dark nor bright at mid energy. |
+| Moody vs Somber | Moody has tension or menace and holds mid energy; Somber is sorrow at low energy. Ask: threat, or sadness? |
+| Intense vs Hype | Intense sounds hostile (distortion, snarled or shouted delivery, menacing minor riffs). Hype is just forceful. |
+| Uplifting vs Upbeat | Uplifting peaks: big, lifting, celebratory. Upbeat is relaxed happiness. |
+| Mellow vs Cozy | Cozy has affection or tenderness in it; Mellow is neutral calm. |
+| Mellow vs Somber | Sad-sounding or just calm? Music-mood models confuse these most; when the voice carries sorrow, Somber. |
+| Easy vs anything | Easy is a real answer, not a default. Use it when the track is genuinely neither dark nor bright at mid energy. |
 
 ### 3.5 Secondary, mixed and unknown
 
@@ -130,7 +130,7 @@ The features are vendor estimates in the Spotify style.
 - `energy` is fairly reliable.
 - `valence` (≈ brightness) is only moderately reliable, and reads tense or angry
   music as bright. Rap with high valence and a menacing delivery is not
-  Euphoric.
+  Uplifting.
 - `tempo` is often double or half the felt tempo (§5).
 - `danceability` says little about mood; don't use it for the cell.
 
@@ -179,7 +179,7 @@ One JSON object per packet, one per line, in `docs/labels/verdicts/chunk_NNN.jso
 ```json
 {"id": "...", "genre_primary": "Hip-Hop", "genre_secondary": null,
  "genre_sub": ["cloud rap"], "genre_confidence": "high",
- "mood_primary": "Brooding", "mood_secondary": null, "energy": "mid",
+ "mood_primary": "Moody", "mood_secondary": null, "energy": "mid",
  "brightness": "dark", "mood_confidence": "medium",
  "themes": ["struggle"], "themes_basis": "memory", "texture": ["heavy bass"],
  "content_sha256": "<from the packet>",
@@ -210,3 +210,7 @@ tracks are never anchors.
 - **v0, wording fix** (2026-12-08): the candidate theme is spelled `violence /
   death` in the list. A labeller had copied "(candidate)" into a verdict; the
   validator caught it. No rule changed.
+- **v0, names** (2026-12-09): the owner named the mood cells (Q4). Aggressive →
+  Intense, Driving → Hype, Euphoric → Uplifting, Brooding → Moody, Cruising →
+  Easy, Feel-good → Upbeat, Melancholy → Somber, Chill → Mellow, Warm → Cozy.
+  Same cells, same rules; the dev verdicts were renamed one-for-one.

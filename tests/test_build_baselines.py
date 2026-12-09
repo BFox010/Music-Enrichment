@@ -66,16 +66,16 @@ def test_calibration_uses_dev_ids_outside_the_requested_ids(tmp_path, capsys):
     ids = tmp_path / "ids.csv"
     ids.write_text("canonical_track_id\ntest\n", encoding="utf-8")
     owner = tmp_path / "owner.csv"
-    owner.write_text("canonical_track_id,mood_primary,tempo_feel\na,Melancholy,slow\n"
-                     "b,Cruising,mid\nc,Euphoric,fast\nd,Melancholy,slow\n"
-                     "e,Cruising,mid\nf,Euphoric,fast\n", encoding="utf-8")
+    owner.write_text("canonical_track_id,mood_primary,tempo_feel\na,Somber,slow\n"
+                     "b,Easy,mid\nc,Uplifting,fast\nd,Somber,slow\n"
+                     "e,Easy,mid\nf,Uplifting,fast\n", encoding="utf-8")
     out = tmp_path / "verdicts.jsonl"
     assert main(["--ids", str(ids), "--tracks", str(tracks_path), "--fit-owner", str(owner),
                  "--out", str(out)]) == 0
     by_baseline = {row["baseline"]: row for row in read_jsonl(out)}
     assert len(by_baseline) == 7
     assert all(row["id"] == "test" for row in by_baseline.values())
-    assert by_baseline["M1g"]["mood_primary"] == "Aggressive"
+    assert by_baseline["M1g"]["mood_primary"] == "Intense"
     assert by_baseline["M1g"]["cuts"]["valence"] == [0.45, 0.50]
     tempo_cuts = by_baseline["T0"]["cuts"]["tempo"]
     assert 100 < tempo_cuts[0] <= 110
