@@ -39,7 +39,7 @@ WIDTHS = {"n": 5, "id": 4, "artist": 22, "title": 28, "album": 20, "year": 6, "l
           "notes": 30}
 RULES = [
     "Answer: what is this track, mostly? Not which playlist it fits, not how it makes you feel.",
-    "Mood = the sound and the voice. The words never move the mood (Hey Ya! is Euphoric). Words go to themes.",
+    "Mood = the sound and the voice. The words never move the mood (Hey Ya! is Uplifting). Words go to themes.",
     "Energy is not tempo: a slow trap beat can be high energy.",
     "Genre: one main family. Add a second only if this track is genuinely both. 'pop rap' is Hip-Hop.",
     "mixed = two equal halves; unknown = you can't tell. Both are fine answers.",

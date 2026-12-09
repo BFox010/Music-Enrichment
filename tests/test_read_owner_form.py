@@ -25,7 +25,7 @@ def _form(tmp_path, answers):
 def test_normalizes_vocabulary_and_keeps_blank_rows(tmp_path, capsys):
     path, _ = _form(tmp_path, {
         "genre_primary": " HIP-HOP ", "genre_secondary": "r&b / SOUL",
-        "mood_primary": "bRoOdInG", "mood_secondary": "FEEL-GOOD",
+        "mood_primary": "mOoDy", "mood_secondary": "UPBEAT",
         "theme_1": "LOVE", "theme_2": "Storytelling", "texture": "  Dreamy, HEAVY BASS  ",
         "tempo_feel": "Double_Time", "sure": "UNSURE", "notes": "owner notes",
     })
@@ -36,7 +36,7 @@ def test_normalizes_vocabulary_and_keeps_blank_rows(tmp_path, capsys):
         rows = {row["canonical_track_id"]: row for row in reader}
         assert reader.fieldnames == FIELDS
     assert rows["a"] == dict(zip(FIELDS, [
-        "a", "Hip-Hop", "R&B / Soul", "Brooding", "Feel-good", "love|storytelling",
+        "a", "Hip-Hop", "R&B / Soul", "Moody", "Upbeat", "love|storytelling",
         "Dreamy, HEAVY BASS", "double_time", "unsure", "owner notes",
     ]))
     assert rows["b"] == {"canonical_track_id": "b", **dict.fromkeys(FIELDS[1:], "")}

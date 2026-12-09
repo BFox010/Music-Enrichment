@@ -6,7 +6,7 @@ from scripts.validate_verdicts import validate
 def _good(i):
     return {
         "id": f"id{i}", "genre_primary": "Hip-Hop", "genre_secondary": None,
-        "genre_sub": ["trap"], "genre_confidence": "high", "mood_primary": "Brooding",
+        "genre_sub": ["trap"], "genre_confidence": "high", "mood_primary": "Moody",
         "mood_secondary": None, "energy": "mid", "brightness": "dark",
         "mood_confidence": "medium", "themes": ["struggle"], "themes_basis": "memory",
         "texture": ["heavy bass"], "content_sha256": f"h{i}",
@@ -30,7 +30,7 @@ def test_clean_chunk_passes(tmp_path):
 
 def test_each_defect_is_caught(tmp_path):
     bad = [_good(i) for i in range(3)]
-    bad[0]["energy"] = "high"                      # contradicts Brooding
+    bad[0]["energy"] = "high"                      # contradicts Moody
     bad[1]["genre_primary"] = "Trap"               # not a family
     bad[2]["content_sha256"] = "stale"
     v, p = _write(tmp_path, bad)
