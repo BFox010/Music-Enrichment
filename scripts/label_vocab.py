@@ -1,6 +1,6 @@
 """Label vocabulary from docs/labels/rubric_v0.md, the one copy forms and validators read.
 
-Mood-cell names are the owner's (Q4, 2026-12-09); rename here and in the rubric
+Mood-cell names are the owner's (Q4, 2026-12-14); rename here and in the rubric
 together.
 """
 
@@ -15,9 +15,9 @@ ABSTAIN = ["mixed", "unknown"]
 
 # (energy, brightness) for each cell; rows high → low, columns dark → bright.
 GRID = {
-    "Intense": ("high", "dark"), "Hype": ("high", "neutral"), "Uplifting": ("high", "bright"),
-    "Moody": ("mid", "dark"), "Easy": ("mid", "neutral"), "Upbeat": ("mid", "bright"),
-    "Somber": ("low", "dark"), "Mellow": ("low", "neutral"), "Cozy": ("low", "bright"),
+    "Dark": ("high", "dark"), "Energy": ("high", "neutral"), "Uplifting": ("high", "bright"),
+    "Moody": ("mid", "dark"), "Smooth": ("mid", "neutral"), "Happy": ("mid", "bright"),
+    "Sad": ("low", "dark"), "Chill": ("low", "neutral"), "Vibe": ("low", "bright"),
 }
 CELLS = list(GRID)
 

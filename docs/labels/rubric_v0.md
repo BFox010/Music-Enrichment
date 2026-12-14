@@ -1,7 +1,7 @@
 # Labelling rubric — v0 (draft)
 
 **Status:** draft for the owner's review. Not frozen. Mood-cell names were chosen
-by the owner (Q4, 2026-12-09). The Hip-Hop split waits for Q3.
+by the owner (Q4, 2026-12-14). The Hip-Hop split waits for Q3.
 **Plan:** `docs/recategorization_plan_v2_2026-12-04.md` (§4 schema, §6 scoring).
 **Who uses it:** the owner (on the development and test forms) and Claude (in
 labelling sessions). The same rules apply to both; only the inputs differ.
@@ -82,11 +82,15 @@ an honest `unknown`: abstentions are counted and reported, never hidden.
 
 ### 3.2 The grid *(names chosen by the owner, Q4)*
 
+The cell **Dark** is only the high-energy dark box, and the cell **Energy** is only
+the high-energy neutral box. Quiet or mid-energy dark tracks are Moody or Sad,
+whatever the old "Dark" tag said.
+
 | | Dark | Neutral | Bright |
 |---|---|---|---|
-| **High energy** | *Intense*: menacing, harsh, confrontational | *Hype*: forceful, propulsive, pumped without being hostile or joyful | *Uplifting*: elated, triumphant, celebratory |
-| **Mid energy** | *Moody*: tense, ominous, heavy, unresolved | *Easy*: steady, relaxed, matter-of-fact | *Upbeat*: cheerful, playful, sunny |
-| **Low energy** | *Somber*: sad, mournful, aching | *Mellow*: calm, sparse, unhurried | *Cozy*: tender, gentle, comforting |
+| **High energy** | *Dark*: loud and menacing, harsh, confrontational | *Energy*: forceful, propulsive, pumped without being hostile or joyful | *Uplifting*: elated, triumphant, celebratory |
+| **Mid energy** | *Moody*: tense, ominous, heavy, unresolved | *Smooth*: steady, unhurried, unbothered | *Happy*: cheerful, playful, sunny |
+| **Low energy** | *Sad*: sorrowful, mournful, aching | *Chill*: calm, sparse, unhurried | *Vibe*: tender, gentle, comforting |
 
 ### 3.3 How to judge each axis
 
@@ -100,21 +104,21 @@ drive, vocal intensity.
 bright: harmony (minor, tense or major), timbre (murky or clear), and delivery
 (menacing, mournful, flat, playful or joyous).
 - **The words never move the cell** (Q8, owner, 2026-12-07). "Hey Ya!" is
-  Uplifting; "Pumped Up Kicks" is Upbeat or Easy. Sad or violent lyrics go
+  Uplifting; "Pumped Up Kicks" is Happy or Smooth. Sad or violent lyrics go
   to `themes` (§4).
 - **Perceived, not felt.** Rate the mood the music expresses. A sad song that
-  comforts you is still Somber. Nostalgia never moves the cell.
+  comforts you is still Sad. Nostalgia never moves the cell.
 
 ### 3.4 Close calls
 
 | Between | Decide by |
 |---|---|
-| Moody vs Somber | Moody has tension or menace and holds mid energy; Somber is sorrow at low energy. Ask: threat, or sadness? |
-| Intense vs Hype | Intense sounds hostile (distortion, snarled or shouted delivery, menacing minor riffs). Hype is just forceful. |
-| Uplifting vs Upbeat | Uplifting peaks: big, lifting, celebratory. Upbeat is relaxed happiness. |
-| Mellow vs Cozy | Cozy has affection or tenderness in it; Mellow is neutral calm. |
-| Mellow vs Somber | Sad-sounding or just calm? Music-mood models confuse these most; when the voice carries sorrow, Somber. |
-| Easy vs anything | Easy is a real answer, not a default. Use it when the track is genuinely neither dark nor bright at mid energy. |
+| Moody vs Sad | Moody has tension or menace and holds mid energy; Sad is sorrow at low energy. Ask: threat, or sadness? |
+| Dark vs Energy | Dark sounds hostile (distortion, snarled or shouted delivery, menacing minor riffs). Energy is just forceful. |
+| Uplifting vs Happy | Uplifting peaks: big, lifting, celebratory. Happy is relaxed happiness. |
+| Chill vs Vibe | Vibe has affection or tenderness in it; Chill is neutral calm. |
+| Chill vs Sad | Sad-sounding or just calm? Music-mood models confuse these most; when the voice carries sorrow, Sad. |
+| Smooth vs anything | Smooth is a real answer, not a default. Use it when the track is genuinely neither dark nor bright at mid energy. |
 
 ### 3.5 Secondary, mixed and unknown
 
@@ -211,6 +215,12 @@ tracks are never anchors.
   death` in the list. A labeller had copied "(candidate)" into a verdict; the
   validator caught it. No rule changed.
 - **v0, names** (2026-12-09): the owner named the mood cells (Q4). Aggressive →
-  Intense, Driving → Hype, Euphoric → Uplifting, Brooding → Moody, Cruising →
-  Easy, Feel-good → Upbeat, Melancholy → Somber, Chill → Mellow, Warm → Cozy.
+  Dark, Driving → Energy, Euphoric → Uplifting, Brooding → Moody, Cruising →
+  Smooth, Feel-good → Happy, Melancholy → Sad, Chill → Chill, Warm → Vibe.
   Same cells, same rules; the dev verdicts were renamed one-for-one.
+- **v0, names again** (2026-12-14): the owner reworked the names in a
+  question-by-question session, reusing their old playlist mood words where they
+  fit. Intense → Dark, Hype → Energy, Easy → Smooth, Upbeat → Happy, Somber →
+  Sad, Mellow → Chill, Cozy → Vibe; Uplifting and Moody stay. Same cells and
+  rules; descriptions for Dark, Smooth and Sad reworded; a note added that the
+  Dark and Energy cells are single boxes, not the whole dark column or high row.
