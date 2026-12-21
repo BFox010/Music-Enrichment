@@ -684,7 +684,7 @@ function SoundHero({ tfLabel, topGenre, topMoods, story, focusLabel, versus, res
    genres (largest on either side), so a genre keeps its colour and place; the rest fold into Other. */
 function GenreCompare({ story, colors, focusLabel, restLabel, activeKey, onPick }) {
   if (!story || !story.genreCompared) return null;
-  const keys = [...story.genres].sort((a, b) => Math.max(b.share, b.rest) - Math.max(a.share, a.rest)).slice(0, 7).map((r) => r.key);
+  const keys = story.genres.filter((r) => r.key !== "Other").sort((a, b) => Math.max(b.share, b.rest) - Math.max(a.share, a.rest)).slice(0, 7).map((r) => r.key);
   const segs = keys.map((key) => story.genres.find((r) => r.key === key));
   const others = story.genres.filter((r) => !keys.includes(r.key));
   const other = { key: "Other", share: others.reduce((s, r) => s + r.share, 0), rest: others.reduce((s, r) => s + r.rest, 0) };
