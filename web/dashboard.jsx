@@ -630,8 +630,10 @@ function App() {
     const topTracks = [...filtered].map((t) => ({ ...t, wp: playOf(t) })).filter((t) => t.wp > 0).sort((a, b) => b.wp - a.wp).slice(0, 12);
     const moods = topEntries(moodCount, 14).map((m) => ({ ...m, owned: moodOwned[m.key] || 0 }));
     const genresAll = Object.entries(genreCount).sort((a, b) => b[1] - a[1]);
-    const genresTop = genresAll.slice(0, 8).map(([key, value]) => ({ key, value }));
-    const otherG = genresAll.slice(8).reduce((s, [, v]) => s + v, 0);
+    // "Other" is also a genre family, so it joins the rollup instead of taking its own slot.
+    const named = genresAll.filter(([key]) => key !== "Other");
+    const genresTop = named.slice(0, 8).map(([key, value]) => ({ key, value }));
+    const otherG = named.slice(8).reduce((s, [, v]) => s + v, genreCount.Other || 0);
     if (otherG > 0) genresTop.push({ key: "Other", value: otherG });
     const genreTotal = genresTop.reduce((s, g) => s + g.value, 0);
     const tags = topEntries(tagCount, 24);
@@ -968,7 +970,7 @@ function App() {
               </div>
               <div className="card">
                 <div className="card-head"><h3 className="card-title">Genre balance</h3><span className="card-meta">share of plays · click to filter</span></div>
-                <p className="tag-caption">Each play is shared evenly across a track's genres. Shares are of labelled plays. {unlabelledPlays(agg.totalPlays, agg.genreTaggedPlays, "genre")}</p>
+                <p className="tag-caption">Each play counts once, under the song's main genre. Shares are of labelled plays. {unlabelledPlays(agg.totalPlays, agg.genreTaggedPlays, "genre")}</p>
                 <GenreDonut items={agg.genresTop} total={agg.genreTotal} colors={genreColors} activeKey={filters.genre} onPick={(k) => k !== "Other" && setFilter("genre", k)} size={176} active={on("genres")} />
                 <GenreCompare story={sound} colors={genreColors} focusLabel={soundLabels.focus} restLabel={soundLabels.rest} activeKey={filters.genre} onPick={(k) => setFilter("genre", k)} />
               </div>

@@ -102,3 +102,20 @@ test("the stacked artist activates the same filter by touch and keyboard", () =>
   assert.deepEqual(picked, ["A", "A"]);
   assert.equal(stopped, 2);
 });
+
+test("GenreCompare folds the Other family into the one Other segment", () => {
+  const ctx = realm();
+  const row = (key, share, rest) => ({ key, share, rest });
+  const story = { genreCompared: true, genres: [row("Rock", 0.6, 0.5), row("Other", 0.3, 0.2),
+    ...["a", "b", "c", "d", "e", "f", "g"].map((k) => row(k, 0.1 / 7, 0.3 / 7))] };
+  let r;
+  TestRenderer.act(() => {
+    r = TestRenderer.create(React.createElement(ctx.GenreCompare, { story, colors: {}, focusLabel: "2026", restLabel: "Before", onPick() {} }));
+  });
+  const names = r.root.findAllByType("li").map((li) => li.children.find((c) => typeof c === "string"));
+  assert.equal(names.filter((n) => n === "Other").length, 1);
+  assert.equal(names.at(-1), "Other");
+  for (const seg of r.root.findAll((n) => n.type === "span" && /gc-seg other/.test(n.props.className || ""))) {
+    assert.equal(seg.props.role, undefined, "Other isn't a filter");
+  }
+});
