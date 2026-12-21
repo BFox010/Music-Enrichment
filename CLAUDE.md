@@ -234,6 +234,10 @@ missing one.
   export adds tracks the enrichment phases have not run across, so coverage can
   drop without anything breaking. Check whether phases 4–8 have been re-run
   before treating a low number as a regression.
+- **`genres` is one reviewed label, not the tag mapping.** Phase 8 applies
+  `docs/labels/genre_labels.jsonl` last; 4c's multi-genre list survives as
+  `genres_derived`. Fix a wrong genre in the label file, then run
+  `python -m pipeline.genre_labels` — an edit to `tracks.jsonl` is overwritten.
 - **iTunes `Persistent ID` is not `apple_music_id`.** The former is a local
   library UUID from the XML export; the latter comes from the iTunes Search API
   in Phase 5. Do not conflate them.

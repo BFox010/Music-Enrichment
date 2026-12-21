@@ -66,6 +66,18 @@ an honest `unknown`: abstentions are counted and reported, never hidden.
    is varied".
 5. **`unknown`** when the evidence is only artist-level *and* conflicting, or
    when there is none.
+6. **Rap verses in an alternative act's song** don't move it to Hip-Hop on their
+   own. Hip-Hop needs rapping to lead the track (most of the Gorillaz features
+   that do are Hip-Hop; "Dirty Harry" and "Heavydirtysoul" stay Indie /
+   Alternative).
+7. **Nu metal** counts as Metal / Hardcore. **Reggae and dancehall** are Other.
+   **Skits and spoken interludes** are Other.
+
+### 2.4 Holiday tag *(owner, 2026-12-21)*
+
+`holiday` is `christmas` or `halloween` when the song is predominantly one of
+those, else empty. It sits on top of the real genre: a Dean Martin Christmas
+song is Jazz *and* tagged `christmas`.
 
 ---
 
@@ -209,6 +221,9 @@ tracks are never anchors.
 
 ## Changelog
 
+- **v0, genre pass** (2026-12-21): the owner deferred genre to the labellers and
+  added the holiday tag (§2.4). §2.3 rules 6 and 7 record how split calls were
+  settled across the library.
 - **v0** (2026-12-07): first draft from plan §4 and the owner's Q1/Q8 answers.
   Waiting on Q3 (Hip-Hop split), Q4 (names) and the first development round.
 - **v0, wording fix** (2026-12-08): the candidate theme is spelled `violence /

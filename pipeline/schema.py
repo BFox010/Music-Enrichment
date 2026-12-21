@@ -69,8 +69,14 @@ FIELD_DEFAULTS: dict[str, Any] = {
     "artwork_retrieved_at": None,
     # Audio features (Phase 3c or 5b)
     "audio_features": None,  # full block when present, else None
-    # Genres / tags
+    # Genres / tags. "genres" holds the one main genre; the tag-derived list it
+    # replaced is genres_derived (see pipeline/genre_labels.py).
     "genres": [],
+    "genres_derived": [],
+    "genre_secondary": None,
+    "genre_sub": [],
+    "genre_source": None,  # "label", "tags" (no label yet) or None
+    "holiday": None,       # "christmas" / "halloween", on top of the genre
     "lastfm_tags": [],
     # "track" / "album" / "artist": which entity lastfm_tags describe (#152).
     "lastfm_tags_source": None,
@@ -247,6 +253,11 @@ class TrackV6:
     artwork_retrieved_at: str | None = None
     audio_features: dict[str, Any] | None = None
     genres: list[str] = field(default_factory=list)
+    genres_derived: list[str] = field(default_factory=list)
+    genre_secondary: str | None = None
+    genre_sub: list[str] = field(default_factory=list)
+    genre_source: str | None = None
+    holiday: str | None = None
     lastfm_tags: list[str] = field(default_factory=list)
     lastfm_tags_source: str | None = None
     discogs_styles: list[str] = field(default_factory=list)

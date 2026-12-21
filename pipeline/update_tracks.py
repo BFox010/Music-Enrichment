@@ -33,6 +33,7 @@ from pipeline.config import (
 )
 from pipeline.apply_taste_profile import OUTPUT_PATH as TRACKS_WITH_TASTE_PATH
 from pipeline.enrich_apple_library import TRACKS_WITH_APPLE_PATH
+from pipeline.genre_labels import apply_genre_label, derived_genres, load_labels
 from pipeline.schema import (
     HUMAN_EDITED_FIELDS,
     compute_canonical_track_id,
@@ -373,6 +374,7 @@ def update(
     run_log_path: Path | None = None,
     *,
     allow_shrink: bool = False,
+    genre_labels_path: Path | None = None,
 ) -> dict[str, int]:
     """Merge intermediate → tracks.jsonl. Returns stats dict.
 
@@ -418,12 +420,14 @@ def update(
     # match: an alias must never steal a row that is still a track in its own
     # right this run.
     absorbed_count = 0
+    genre_labels = load_labels(genre_labels_path)
     for row, existing in matched:
         absorbed = _find_absorbed(row, existing_index, claimed)
         absorbed_count += len(absorbed)
         existing = _fold_absorbed(existing, absorbed)
         merged = _merge_with_existing(row, existing)
         merged = fill_defaults(merged)
+        apply_genre_label(merged, derived_genres(row, existing), genre_labels)
         merged["enrichment_sources"] = _enrichment_sources(merged)
         # Stamp enriched_at only when the row actually changed, so a no-op regen
         # crossing midnight UTC doesn't churn every line of tracks.jsonl.
