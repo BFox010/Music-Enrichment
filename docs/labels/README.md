@@ -49,3 +49,22 @@ scoring (plan §6.2).
 
 `packets/dev/` holds the development set's packets, built from the pinned
 snapshot.
+
+## Genre labels in use
+
+`genre_labels.jsonl` holds one row per track: the main genre, an optional second
+genre and subgenres, and the holiday tag. Phase 8 applies it
+(`pipeline/genre_labels.py`); after editing it by hand, run
+`python -m pipeline.genre_labels`.
+
+`decided_by` says where each main genre came from:
+
+| Value | Meaning |
+|---|---|
+| `owner` | the owner's own answer |
+| `both` | Claude and GPT-6.3 Astra agreed, labelling separately |
+| `astra`, `claude` | labelled by one of them only |
+| `settled:astra`, `settled:claude` | they disagreed or needed a consistency fix; Claude settled it, and the suffix says whose answer stands |
+
+On the 20 development songs where the owner named one genre, each model matched
+17. That is the only accuracy check so far; the 150-song test set is unscored.
