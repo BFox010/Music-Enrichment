@@ -130,10 +130,10 @@ npm run dev                           # same, watch mode
 `web/app.bundle.js`.** There is no in-browser transpile — an un-rebuilt bundle
 means your change simply does not appear.
 
-`web/data-processing.js` and `web/data-worker.js` are **not** part of the bundle.
-They are plain JS holding the pure transforms, loaded as globals before the
-bundle so a Web Worker can `importScripts` the same code. Edit directly; no
-rebuild needed.
+`web/data-processing.js`, `web/data-worker.js` and `web/constellation.js` are
+**not** part of the bundle. They are plain JS holding pure functions, loaded as
+globals before the bundle (the first two so a Web Worker can `importScripts`
+the same code). `npm run build` only refreshes their `?v=` stamp in `index.html`.
 
 ## Enrichment phase contract
 
