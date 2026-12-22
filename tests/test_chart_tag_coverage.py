@@ -48,3 +48,36 @@ def test_graph_reports_coverage_before_display_cutoffs(listening_history):
     graph = api_tag_graph(field="mood_tags", min_count=1, window="2025")
     assert graph["coverage"] == {"plays": 3, "tagged_plays": 1}
     assert {row["tag"]: row["count"] for row in graph["nodes"]} == {"Calm": 1, "Dark": 1}
+
+
+def _graph(tmp_path, tracks, field="lastfm_tags"):
+    """tag_graph over (tags, genre, plays) triples."""
+    rows = [{"artist": "A", "track": str(i), "genres": [genre] if genre else [], field: tags}
+            for i, (tags, genre, _) in enumerate(tracks)]
+    plays = [{"artist": "A", "track": str(i), "year": 2025, "month": 1,
+              "scrobbled_at": "2025-01-01T12:00:00Z"}
+             for i, (_, _, n) in enumerate(tracks) for _ in range(n)]
+    tp, sp = tmp_path / "t.jsonl", tmp_path / "s.jsonl"
+    for path, items in ((tp, rows), (sp, plays)):
+        path.write_text("".join(json.dumps(row) + "\n" for row in items), encoding="utf-8")
+    with data.use_paths(tp, sp):
+        return api_tag_graph(field=field, min_count=1, window=None)
+
+
+def test_a_tag_takes_the_genre_of_most_of_its_plays(tmp_path):
+    graph = _graph(tmp_path, [
+        (["dreamy", "split"], "Pop", 1), (["dreamy", "split"], "Rock", 1),
+        (["dreamy"], "Rock", 3), (["split"], "Jazz", 1), (["bare"], None, 2),
+    ])
+    genres = {row["tag"]: row["genre"] for row in graph["nodes"]}
+    assert genres == {"dreamy": "Rock", "split": None, "bare": None}
+
+
+def test_year_and_list_tags_stay_out_of_the_graph(tmp_path):
+    listy = ["90s", "2010s", "3-5", "best of 2012", "favourite albums", "love at first listen"]
+    graph = _graph(tmp_path, [(["rap", "trap", *listy], "Hip-Hop", 2)])
+    assert [row["tag"] for row in graph["nodes"]] == ["rap", "trap"]
+    assert [(e["source"], e["target"], e["weight"]) for e in graph["edges"]] == [("rap", "trap", 2)]
+    # Styles and moods come from fixed lists, so nothing is dropped there.
+    styles = _graph(tmp_path, [(["Best of Breed", "House"], "Pop", 1)], field="discogs_styles")
+    assert len(styles["nodes"]) == 2
