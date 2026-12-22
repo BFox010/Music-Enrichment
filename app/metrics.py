@@ -938,6 +938,14 @@ _TAG_GRAPH_FIELDS: frozenset[str] = frozenset(
     ["discogs_styles", "mood_tags", "lastfm_tags"]
 )
 
+# Last.fm tags about a year or somebody's list, not the music. Dropped from the
+# graph only: tag_filter.py keeps decades ("90s") on purpose.
+_LIST_TAG_RE = re.compile(
+    r"^[0-9]+s?$|^[0-9]+-[0-9]+$|best of|favou?rite|albums|releases|first listen", re.IGNORECASE)
+
+# Below this share of a tag's plays, no one genre describes it.
+_TAG_GENRE_MIN_SHARE = 0.4
+
 
 def forgotten_favorites(
     top: int = 30, min_peak: int = 5, recent_years: int = 2,
@@ -1267,7 +1275,8 @@ def tag_graph(
     """Co-occurrence graph for a tag field, weighted by plays.
 
     Nodes are tags whose play count >= min_count. Edges connect any two tags
-    heard together on the same track; edge weight = shared plays.
+    heard together on the same track; edge weight = shared plays. A node's
+    ``genre`` is the main genre of most of its plays, or None when none leads.
     """
     if field not in _TAG_GRAPH_FIELDS:
         field = "discogs_styles"
@@ -1279,6 +1288,7 @@ def tag_graph(
     matches = window_predicate(window)
     tag_counts: Counter[str] = Counter()
     co_occur: Counter[tuple[str, str]] = Counter()
+    tag_genres: defaultdict[str, Counter[str]] = defaultdict(Counter)
     plays = tagged_plays = 0
 
     for s in snap.scrobbles:
@@ -1293,17 +1303,30 @@ def tag_graph(
             tagged_plays += 1
         if field == "lastfm_tags" and tag_tier(track) == "artist":
             continue  # one artist's tags on all its tracks would form a clique
+        if field == "lastfm_tags":
+            tags = [tag for tag in tags if not _LIST_TAG_RE.search(tag)]
+        genre = next(iter(track.get("genres") or []), None)
         for tag in tags:
             tag_counts[tag] += 1
+            if genre:
+                tag_genres[tag][genre] += 1
         for i in range(len(tags)):
             for j in range(i + 1, len(tags)):
                 key = (tags[i], tags[j]) if tags[i] <= tags[j] else (tags[j], tags[i])
                 co_occur[key] += 1
 
+    def main_genre(tag: str) -> Optional[str]:
+        genres = tag_genres.get(tag)
+        if not genres:
+            return None
+        top, n = min(genres.items(), key=lambda kv: (-kv[1], kv[0]))
+        return top if n >= _TAG_GENRE_MIN_SHARE * sum(genres.values()) else None
+
     kept = {tag for tag, n in tag_counts.items() if n >= min_count}
+    # Name breaks ties: the page lays stars out in this order, so it must not vary.
     nodes = sorted(
-        [{"tag": t, "count": tag_counts[t]} for t in kept],
-        key=lambda x: -x["count"],
+        [{"tag": t, "count": tag_counts[t], "genre": main_genre(t)} for t in kept],
+        key=lambda x: (-x["count"], x["tag"]),
     )
     edges = [
         {"source": a, "target": b, "weight": w}
