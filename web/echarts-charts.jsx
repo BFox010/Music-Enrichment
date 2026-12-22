@@ -63,8 +63,8 @@ function useEChart(ref, onWidth) {
   // Bumping state on init re-renders, so an effect that lists `chart.current`
   // among its dependencies runs again against the live instance. Every view
   // draws in such an effect, separate from its fetch: ListeningMap, Audio
-  // Features, Saturation and Tag Constellation drew inside the fetch callback
-  // (or keyed on the stable ref) and stayed blank after a late init (#113).
+  // Features and Saturation drew inside the fetch callback (or keyed on the
+  // stable ref) and stayed blank after a late init (#113).
   const [, setReady] = useState(0);
   useEffect(() => {
     let cancelled = false;
@@ -1477,202 +1477,6 @@ function AlbumsPage({ active, tracks, playOf, win = "", refreshVersion = 0, live
   );
 }
 
-/* ── Tag Constellation (force graph) ── */
-function TagConstellation({ active, refreshVersion = 0, win = "" }) {
-  const elRef = useRef(null);
-  const chart = useEChart(elRef);
-  const [field, setField] = useState("discogs_styles");
-  const [loading, setLoading] = useState(true);
-  const [graph, setGraph] = useState(null);
-
-  const FIELDS = [
-    ["discogs_styles", "Styles"],
-    ["mood_tags",      "Moods"],
-    ["lastfm_tags",    "Genres"],
-  ];
-
-  useEffect(() => {
-    if (!active) return;
-    setLoading(true);
-    let stale = false;
-    const minCount = field === "mood_tags" ? 1 : 15;
-    fetch(`/api/tag-graph?field=${field}&min_count=${minCount}${winQ(win)}`)
-      .then((r) => r.ok ? r.json() : Promise.reject(r.statusText))
-      .then((g) => {
-        if (stale) return;
-        setGraph(g);
-        setLoading(false);
-      })
-      .catch(() => { if (!stale) { setGraph(null); setLoading(false); } });
-    return () => { stale = true; };
-  }, [active, field, refreshVersion, win]);
-
-  // Layout is keyed on the instance as well as the data, so a graph that
-  // arrived before ECharts finished loading is drawn once it does (#113).
-  useEffect(() => {
-    if (!active || !chart.current) return;
-    if (!graph?.nodes?.length) { chart.current.clear(); return; }
-    const { nodes, edges = [] } = graph;
-    let fitTimer = null;
-    let onWinResize = null;
-    let rafA = 0, rafB = 0;
-    let fitted = false;
-
-    // Read settled node positions and patch the view (zoom + center) so the
-    // bounding box of the cluster fills the canvas with margin. Layout stays
-    // "force" — physics keeps running, only the camera moves.
-    const fitView = () => {
-      const inst = chart.current;
-      if (!inst) return;
-      const cw = inst.getWidth(), ch = inst.getHeight();
-      if (cw < 10 || ch < 10) return;  // canvas not laid out yet — skip
-      const gdata = inst.getModel().getSeriesByIndex(0)?.getData();
-      if (!gdata || gdata.count() === 0) return;
-      let xMin = Infinity, xMax = -Infinity, yMin = Infinity, yMax = -Infinity;
-      let ok = true;
-      gdata.each((idx) => {
-        const p = gdata.getItemLayout(idx);
-        if (!p || !isFinite(p[0]) || !isFinite(p[1])) { ok = false; return; }
-        if (p[0] < xMin) xMin = p[0]; if (p[0] > xMax) xMax = p[0];
-        if (p[1] < yMin) yMin = p[1]; if (p[1] > yMax) yMax = p[1];
-      });
-      if (!ok || !isFinite(xMin)) return;
-      const bw = xMax - xMin, bh = yMax - yMin;
-      if (bw <= 0 || bh <= 0) return;
-      const cxData = (xMin + xMax) / 2, cyData = (yMin + yMax) / 2;
-      const margin = 1.2;
-      const zoom = Math.min(cw / (bw * margin), ch / (bh * margin));
-      if (!isFinite(zoom) || zoom <= 0) return;
-      inst.setOption({ series: [{ zoom, center: [cxData, cyData] }] });
-      fitted = true;
-    };
-
-    const setupChart = (nodes, edges) => {
-      if (!chart.current) return;
-      chart.current.resize();
-      const c = themeVars();
-      const maxCount  = nodes[0]?.count || 1;
-      const maxWeight = edges.reduce((m, e) => Math.max(m, e.weight), 1);
-      const nodeColor = (i, n) =>
-        `hsl(${Math.round((i / Math.max(n - 1, 1)) * 260 + 200)}, 58%, 50%)`;
-      // Seed each node on a circle so the force sim starts from a 2-D spread
-      // instead of all-zero coords (which whip them across the screen). Radius
-      // is generous so the seeded ring already approximates the equilibrium
-      // spread the sim will produce. Centered on (0,0) because ECharts force
-      // gravity pulls nodes toward the origin regardless of where we seed them —
-      // matching that center keeps the initial view aligned with where the
-      // nodes will actually settle.
-      const cw = chart.current.getWidth(), ch = chart.current.getHeight();
-      const R = Math.min(cw, ch) * 0.46;
-
-      const symSize = (d) => Math.max(14, Math.sqrt(d.count / maxCount) * 72);
-      const nodeData = nodes.map((d, i) => {
-        const x = R * Math.cos((2 * Math.PI * i) / nodes.length);
-        const y = R * Math.sin((2 * Math.PI * i) / nodes.length);
-        return {
-          name: d.tag, value: d.count, x, y,
-          symbolSize: symSize(d),
-          itemStyle: { color: nodeColor(i, nodes.length) },
-          label: { show: d.count >= maxCount * 0.08, fontSize: 11, color: c.text },
-        };
-      });
-      const edgeData = edges.map((e) => ({
-        source: e.source, target: e.target, value: e.weight,
-        lineStyle: {
-          width: Math.max(0.5, Math.log2(e.weight + 1) * 0.9),
-          opacity: 0.18 + (e.weight / maxWeight) * 0.32,
-          color: "source", curveness: 0,
-        },
-      }));
-      chart.current.setOption({
-        backgroundColor: "transparent",
-        tooltip: {
-          formatter(p) {
-            if (p.dataType === "edge") return `<b>${escapeHtml(p.data.source)}</b> ↔ <b>${escapeHtml(p.data.target)}</b><br>${p.data.value} shared tracks`;
-            return `<b>${escapeHtml(p.data.name)}</b><br>${p.data.value} tracks`;
-          },
-          backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text },
-        },
-        series: [{
-          type: "graph", layout: "force",
-          center: [0, 0],  // align initial view with the (0,0) gravity well
-          // Per-node repulsion scaled with symbol area so big circles push
-          // harder than small ones — keeps the large hub nodes from sliding
-          // under each other while still letting small nodes pack in close.
-          force: {
-            // Per-node repulsion scales with symbol area so big circles push
-            // much harder than small ones — keeps the large hub nodes from
-            // sliding under each other while small nodes can still pack in.
-            repulsion: nodeData.map((n) => Math.min(4000, Math.max(420, n.symbolSize * n.symbolSize / 1.4))),
-            // edgeLength min larger than the biggest-pair diameter (~72) so
-            // even strongly connected hub pairs sit edge-to-edge, not overlapping.
-            gravity: 0.13, edgeLength: [150, 240],
-            layoutAnimation: true, friction: 0.4,
-          },
-          roam: true, draggable: true,
-          label: { show: false, formatter: "{b}" },
-          emphasis: { scale: true, focus: "adjacency",
-            label: { show: true, fontSize: 12, color: c.text },
-            lineStyle: { opacity: 0.85, width: 2 } },
-          data: nodeData,
-          edges: edgeData,
-        }],
-      }, true);
-
-      // One fit ~1.5s in, after the force sim has roughly settled. Layout stays
-      // "force", so nodes keep bouncing — only the camera moves.
-      fitTimer = setTimeout(fitView, 1500);
-      // Re-fit on window resize so framing follows the new canvas size.
-      onWinResize = () => { if (fitted) fitView(); };
-      window.addEventListener("resize", onWinResize);
-    };
-
-    // setLoading(false) flips the wrap from display:none to block, but the
-    // DOM update is async (React hasn't painted yet). Wait two animation
-    // frames so the wrap has real dimensions before we seed the layout —
-    // otherwise every node spawns at (0,0) and the view computes against
-    // a 0×0 canvas, producing zoom=0 and a blank chart.
-    rafA = requestAnimationFrame(() => {
-      rafB = requestAnimationFrame(() => setupChart(nodes, edges));
-    });
-
-    return () => {
-      if (fitTimer) clearTimeout(fitTimer);
-      if (rafA) cancelAnimationFrame(rafA);
-      if (rafB) cancelAnimationFrame(rafB);
-      if (onWinResize) window.removeEventListener("resize", onWinResize);
-    };
-  }, [active, graph, chart.current]);
-
-  return (
-    <section className="block">
-      <div className="card">
-        <div className="card-head">
-          <h3 className="card-title">Tag constellation</h3>
-          <div className="card-tools">
-            <div className="seg" role="group">
-              {FIELDS.map(([v, l]) => (
-                <button key={v} aria-pressed={field === v} onClick={() => setField(v)}>{l}</button>
-              ))}
-            </div>
-            <span className="card-meta">force graph</span>
-          </div>
-        </div>
-        <p style={cardDesc}>
-          Each tag gets a full count per play. Links count plays with both tags.
-          {field === "lastfm_tags" && " The graph excludes artist-level tags."}
-          {!loading && graph?.field === field && graph.coverage &&
-            " " + unlabelledPlays(graph.coverage.plays, graph.coverage.tagged_plays,
-              field === "mood_tags" ? "mood" : field === "lastfm_tags" ? "Last.fm genre" : "style")}
-        </p>
-        <div className="echart-wrap tall" ref={elRef} style={{ display: loading || !graph?.nodes?.length ? "none" : "block" }} />
-        {loading && <ChartLoading height={560} />}
-        {!loading && !graph?.nodes?.length && <div className="empty">No connected tags in this timeframe</div>}
-      </div>
-    </section>
-  );
-}
-
 /* ── Forgotten Favorites sparkline (pure SVG, no ECharts) ── */
 // Silent years are padded in as zero bars through the window's end, so the gap shows.
 function FfSparkline({ sparkline, peakYear, recentStart, recentEnd }) {
@@ -2083,7 +1887,7 @@ function MainstreamPage({ active, refreshVersion = 0, win = "", onOpen }) {
 
 Object.assign(window, {
   TrajectoryPage, ListeningMap,
-  AudioFeaturesChart, SaturationChart, TagConstellation, AlbumsPage,
+  AudioFeaturesChart, SaturationChart, AlbumsPage,
   ForgottenFavoritesPage, MainstreamPage, DiscoverPage,
 });
 

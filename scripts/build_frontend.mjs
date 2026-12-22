@@ -24,6 +24,7 @@ const SOURCES = [
   "charts.jsx",
   "explorer.jsx",
   "echarts-charts.jsx",
+  "constellation.jsx",
   "detail.jsx",
   "dashboard.jsx",
 ];

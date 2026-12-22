@@ -304,7 +304,7 @@ function App() {
     return () => (window.cancelIdleCallback || clearTimeout)(id);
   }, []);
   useEffect(() => {
-    const CHART_PAGES = ["trajectory", "map", "audio", "albums", "mainstream", "constellation", "coverage"];
+    const CHART_PAGES = ["trajectory", "map", "audio", "albums", "mainstream", "coverage"];
     if (CHART_PAGES.includes(page)) loadECharts();
   }, [page]);
   const [chartsFailed, setChartsFailed] = useState(false);
@@ -529,7 +529,7 @@ function App() {
     const count = {};
     for (const t of tracks) for (const g of t.genres) count[g] = (count[g] || 0) + 1;
     const ordered = Object.entries(count).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([g]) => g);
-    const hues = [330, 262, 192, 152, 28, 50, 210, 96, 280];
+    const hues = [330, 262, 192, 152, 28, 50, 210, 96, 280, 125]; // one per genre: Jazz, tenth, used to wrap to Hip-Hop's
     const map = {};
     ordered.forEach((g, i) => { map[g] = `oklch(0.72 0.14 ${hues[i % hues.length]})`; });
     map["Other"] = "oklch(0.55 0.02 280)";
@@ -952,7 +952,7 @@ function App() {
 
         {/* ── PAGE: Tag Constellation ─────────────────────────────── */}
         <div style={{ display: on("constellation") ? "" : "none" }}>
-          {TagConstellation && <TagConstellation active={on("constellation")} refreshVersion={refreshVersion} win={win} />}
+          {TagConstellation && <TagConstellation active={on("constellation")} refreshVersion={refreshVersion} win={win} genreColors={genreColors} />}
         </div>
 
         {/* ── PAGE: Genre & Moods ─────────────────────────────────── */}

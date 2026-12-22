@@ -27,7 +27,7 @@ const COMPILED = compile("echarts-charts.jsx");
 const DETAIL = compile("detail.jsx");
 const CHARTS = compile("charts.jsx");
 const PROCESSING = fs.readFileSync(path.join(__dirname, "data-processing.js"), "utf8");
-const COMPONENTS = ["ListeningMap", "AudioFeaturesChart", "SaturationChart", "TagConstellation"];
+const COMPONENTS = ["ListeningMap", "AudioFeaturesChart", "SaturationChart"];
 
 // One API response per endpoint, shaped like app.main's.
 const API = {
@@ -48,8 +48,6 @@ const API = {
   },
   "/api/saturation": [{ tier: "1", count: 5 }],
   "/api/timeline": [{ period: "2024", plays: 4 }],
-  "/api/tag-graph": { nodes: [{ tag: "dub", count: 20 }, { tag: "techno", count: 18 }],
-    edges: [{ source: "dub", target: "techno", weight: 3 }] },
 };
 const SEASON_API = {
   total: 20, share: 0.3, plays_per_day: 2, years: [], active_days: 10, artists: 1, discoveries: 1,
@@ -171,7 +169,6 @@ for (const name of COMPONENTS) {
         realm.ctx.echarts = realm.ctx.echartsStub;
         realm.rec.scripts.forEach((s) => s.onload && s.onload());
       });
-      // Tag Constellation lays out two animation frames after its instance exists.
       const allDrawn = () => realm.rec.instances.length > 0
         && realm.rec.instances.every((i) => i.options.length > 0);
       assert.ok(await waitFor(allDrawn), `every ${name} chart drew after the late init`);
@@ -236,7 +233,6 @@ test("timeframe changes to empty clear every previous chart series", async () =>
   const cases = [
     ["ListeningMap", { years: [], calendar: [], hour_weekday: [] }],
     ["AudioFeaturesChart", { scatter: [], histograms: {} }],
-    ["TagConstellation", { nodes: [], edges: [] }],
   ];
   for (const [name, empty] of cases) {
     const realm = makeRealm();
@@ -632,12 +628,10 @@ test("names in every tooltip render as text, not markup", async () => {
     scatter: [{ artist: EVIL, track: "T", energy: 0.5, valence: 0.4, play_count: 3 }],
     histograms: {},
   };
-  API["/api/tag-graph"] = { nodes: [{ tag: EVIL, count: 20 }, { tag: "dub", count: 18 }],
-    edges: [{ source: EVIL, target: "dub", weight: 3 }] };
   API["/api/saturation"] = [{ tier: EVIL, count: 5 }];
   try {
     const shown = [];
-    for (const name of ["AudioFeaturesChart", "TagConstellation", "SaturationChart"]) {
+    for (const name of ["AudioFeaturesChart", "SaturationChart"]) {
       const realm = makeRealm();
       realm.ctx.echarts = realm.ctx.echartsStub;
       const renderer = await mount(realm, name);
@@ -648,15 +642,11 @@ test("names in every tooltip render as text, not markup", async () => {
         const series = opt.series[0];
         if (name === "AudioFeaturesChart") shown.push(fmt({ data: series.data[0] }));
         if (name === "SaturationChart") shown.push(fmt({ name: series.data[0].name, value: 5, percent: 100 }));
-        if (name === "TagConstellation") {
-          shown.push(fmt({ dataType: "node", data: series.data[0] }));
-          shown.push(fmt({ dataType: "edge", data: series.edges[0] }));
-        }
       } finally {
         await TestRenderer.act(async () => renderer.unmount());
       }
     }
-    assert.equal(shown.length, 4);
+    assert.equal(shown.length, 2);
     for (const html of shown) {
       assert.ok(!html.includes("<img"), html);
       assert.ok(html.includes("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;"), html);

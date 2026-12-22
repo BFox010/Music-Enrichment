@@ -25,7 +25,7 @@
   "web/charts.jsx": 2,
   "web/dashboard.jsx": 3,
   "web/data-processing.js": 4,
-  "web/echarts-charts.jsx": 5,
+  "web/echarts-charts.jsx": 3,
   "web/explorer.jsx": 1,
   "web/motion.js": 1,
   "web/tweaks-panel.jsx": 2

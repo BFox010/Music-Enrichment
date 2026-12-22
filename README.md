@@ -32,7 +32,7 @@ data and sync new scrobbles. See [.env.example](.env.example) for the rest.
 | — | Overview | KPIs, coverage gauges, top artists/tracks, genre and mood distribution |
 | Library | Genre & Moods | Genre and mood breakdown with cross-filtering |
 | Library | Albums | Album-level aggregation, gated on a minimum track count |
-| Library | Tag Constellation | Tag/style co-occurrence graph, force-laid-out |
+| Library | Tag Constellation | Tags you hear together, as a star map you can pull on |
 | Library | Audio Features | Feature histograms and the energy × valence scatter |
 | Library | Coverage | Per-field enrichment coverage and saturation tiers |
 | Listening | Listening Map | Hour × weekday matrix and a calendar heatmap |
