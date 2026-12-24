@@ -31,7 +31,6 @@ function makeRealm(rows) {
     React, console, Promise, Math, JSON, Object, Array, Number, String, Map, Set, Error, isFinite,
     Infinity, setTimeout, clearTimeout,
     getComputedStyle: () => ({ getPropertyValue: () => "" }),
-    moodColor: () => "#888",
     fetch: async (url) => { urls.push(url); return { ok: true, json: async () => rows }; },
     document: { createElement: () => ({}), head: { appendChild() {} }, documentElement: {} },
   };

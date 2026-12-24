@@ -50,7 +50,7 @@ def test_year_fields_aliases_artwork_and_dropped_chapters(request_chapters):
         "top_artist": {"name": "Canonical", "plays": 20, "share": 1.0},
         "top_track": {"artist": "Canonical", "track": "Song", "plays": 20, "artwork_url": "cover"},
         "moods": [{"mood": "Calm", "share": 0.5, "lift": 1.0}],
-        "energy": 0.4, "valence": 0.2, "vibe": "your usual wavelength",
+        "energy": 0.4, "valence": 0.2, "vibe": "your usual energy",
         "newcomer": None,
     }
     assert second["prev_plays"] == 20
@@ -110,9 +110,9 @@ def test_track_artwork_takes_precedence_and_five_features_are_enough(request_cha
 
 
 @pytest.mark.parametrize("energy,valence,expected", [
-    (0.8, 0.8, "brighter & more driving"), (0.2, 0.2, "darker & softer"),
-    (0.5, 0.8, "brighter"), (0.8, 0.5, "more driving"),
-    (0.5, 0.5, "your usual wavelength"), (0.0, 0.0, "darker & softer"),
+    (0.8, 0.5, "more intense than usual"), (0.2, 0.5, "calmer than usual"),
+    (0.0, 0.5, "calmer than usual"), (0.5, 0.5, "your usual energy"),
+    (0.5, 0.9, "your usual energy"), (0.5, 0.1, "your usual energy"),
 ])
 def test_vibe_wording(request_chapters, energy, valence, expected):
     rows = [track("A", energy=energy, valence=valence), track("B", energy=0.5, valence=0.5)]
@@ -197,4 +197,4 @@ def test_each_feature_needs_its_own_five_plays(request_chapters):
     body = request_chapters(rows, plays("E", "2024-03", 19) + plays("V", "2024-03", 1)).json()
     month, chapter = body["months"][0], body["chapters"][0]
     assert (month["energy"], month["valence"]) == (0.5, None)
-    assert (chapter["energy"], chapter["valence"], chapter["vibe"]) == (0.5, None, None)
+    assert (chapter["energy"], chapter["valence"], chapter["vibe"]) == (0.5, None, "your usual energy")
