@@ -2,7 +2,7 @@
 
 A personal scrobble-history dashboard. It turns a Last.fm export into an
 annotated track library and renders it — listening timelines, artist
-trajectories, genre and mood structure, seasonal patterns, and the tracks you
+trajectories, genre and energy structure, seasonal patterns, and the tracks you
 used to play constantly and stopped.
 
 A React SPA over a FastAPI serving layer, backed by an enrichment pipeline.
@@ -29,8 +29,8 @@ data and sync new scrobbles. See [.env.example](.env.example) for the rest.
 
 | Group | View | What it shows |
 |---|---|---|
-| — | Overview | KPIs, coverage gauges, top artists/tracks, genre and mood distribution |
-| Library | Genre & Moods | Genre and mood breakdown with cross-filtering |
+| — | Overview | KPIs, coverage gauges, top artists/tracks, average energy |
+| Library | Genre & Energy | Genre shares and measured energy by genre and year, with cross-filtering |
 | Library | Albums | Album-level aggregation, gated on a minimum track count |
 | Library | Tag Constellation | Tag/style co-occurrence graph, force-laid-out |
 | Library | Audio Features | Feature histograms and the energy × valence scatter |

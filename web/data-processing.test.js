@@ -389,16 +389,6 @@ test("genre percentiles use finite values and only the primary genre", () => {
   assert.equal(audioGenreRanges(tracks, "valence").size, 0);
 });
 
-test("quadrant labels use observed classifier tags in count order", () => {
-  const tracks = [
-    { af: { energy: 0.9, valence: 0.6 }, moods: ["Moody", "Dance"], mood_source: "centroid" },
-    { af: { energy: 0.7, valence: 0.7 }, moods: ["Moody"], mood_source: "centroid" },
-    { af: { energy: 0.9, valence: 0.6 }, moods: ["Happy"], mood_source: "audit" },
-    { af: { energy: 0.5 }, moods: ["Sad"], mood_source: "centroid" },
-  ];
-  assert.deepEqual([...audioQuadrantMoods(tracks).values()], [["Moody", "Dance"]]);
-});
-
 test("audio feature tails include ties and strips use equal midranks", () => {
   const tracks = [0.1, 0.5, 0.9, 0.9].map((energy, i) => normalizeTrack({ artist: "A", track: String(i), audio_features: { energy } }, i));
   const rated = audioFeatureDistribution(tracks, "energy");
@@ -433,15 +423,6 @@ test("audio distributions sort exact ties alphabetically without merging nearby 
   assert.ok(rated[2]._percentile > rated[1]._percentile);
 });
 
-test("energy and valence quadrants use the midpoint and decline missing inputs", () => {
-  assert.equal(audioMoodQuadrant(0.8, 0.8), "Happy / upbeat");
-  assert.equal(audioMoodQuadrant(0.8, 0.2), "Intense / angry");
-  assert.equal(audioMoodQuadrant(0.2, 0.8), "Calm / content");
-  assert.equal(audioMoodQuadrant(0.2, 0.2), "Sad / low");
-  assert.equal(audioMoodQuadrant(0.5, 0.5), "Happy / upbeat");
-  assert.equal(audioMoodQuadrant(null, 0.8), null);
-  assert.equal(audioMoodQuadrant(0.8, NaN), null);
-});
 
 test("normalization retains audio provenance and available raw inputs including mode zero", () => {
   const af = { energy: 0.5, source: "exportify", tempo: 124, loudness: -5, mode: 0 };
@@ -468,20 +449,35 @@ test("windows and cube keep December with January and February", () => {
   assert.equal(buildPlayWindows(rows, buildTrackIndex(tracks)).get(0).ls, 3);
 });
 
-test("vibeColor spans indigo to amber across the range and refuses missing features", () => {
-  const r = vibeRange([0.2, 0.3, 0.4, 0.5, 0.6]);
-  assert.match(vibeColor(0.2, 0.2, r, r), /^hsl\(255 /);
-  assert.match(vibeColor(0.6, 0.6, r, r), /^hsl\(40 /);
-  assert.equal(vibeColor(null, 0.5, r, r), null);
-  assert.equal(vibeRange([null, undefined]), null);
-  assert.deepEqual(vibeRange([0.5, 0.5]), [0.45, 0.55]);
+test("energyColor spans indigo to amber across the range and refuses missing energy", () => {
+  const r = energyRange([0.2, 0.3, 0.4, 0.5, 0.6]);
+  assert.match(energyColor(0.2, r), /^hsl\(255 /);
+  assert.match(energyColor(0.6, r), /^hsl\(40 /);
+  assert.equal(energyColor(null, r), null);
+  assert.equal(energyRange([null, undefined]), null);
+  assert.deepEqual(energyRange([0.5, 0.5]), [0.45, 0.55]);
 });
 
-test("chapterMoodLine names the lifted moods, or falls back to the commonest", () => {
-  assert.equal(chapterMoodLine({ moods: [{ mood: "Sad", share: 0.2, lift: 1.6 }, { mood: "Slow", share: 0.3, lift: 1.2 }] }),
-    "More Sad & Slow than usual");
-  assert.equal(chapterMoodLine({ moods: [{ mood: "Moody", share: 0.4, lift: 1.02 }] }), "Steady, mostly Moody");
-  assert.equal(chapterMoodLine({ moods: [] }), null);
+test("energyStats weights by plays and skips unmeasured tracks", () => {
+  const rows = [
+    { af: { energy: 0 }, p: 10 }, { af: { energy: 0.8 }, p: 30 },
+    { af: null, p: 60 }, { af: { energy: null }, p: 5 }, { af: { energy: 1 }, p: 0 },
+  ];
+  const s = energyStats(rows, (t) => t.p);
+  assert.deepEqual([s.plays, s.measured, s.lo, s.hi], [105, 40, 0, 0.8]);
+  assert.ok(Math.abs(s.mean - 0.6) < 1e-9);
+  assert.equal(energyStats([{ af: null, p: 3 }], (t) => t.p).mean, null);
+});
+
+test("energyRows: genres follow the timeframe, years cover history, thin rows drop out", () => {
+  const rows = [
+    { genres: ["Metal"], af: { energy: 0.9 }, p: 30, py: { 2024: 40, 2025: 30 } },
+    { genres: ["Jazz"], af: { energy: 0.3 }, p: 25, py: { 2025: 30 } },
+    { genres: ["Pop"], af: { energy: 0.5 }, p: 24, py: { 2023: 24 } },
+  ];
+  const e = energyRows(rows, (t) => t.p);
+  assert.deepEqual(e.genres.map((r) => r.key), ["Metal", "Jazz"]);
+  assert.deepEqual(e.years.map((r) => [r.key, Math.round(r.mean * 100)]), [["2024", 90], ["2025", 60]]);
 });
 
 test("placePins gives the busiest flag first pick and stacks or drops the rest", () => {
@@ -509,39 +505,14 @@ test("rollSelection drops the oldest pick and adds the next one down, wrapping a
   assert.deepEqual(rollSelection(ranked, new Set(["Gone"])), []);
 });
 
-test("moodWheelOrder keeps the wheel and files unknown moods after it", () => {
-  assert.deepEqual(moodWheelOrder(["Slow", "Zesty", "Happy", "Dark", "Calm"]), ["Happy", "Dark", "Slow", "Calm", "Zesty"]);
+test("seasonHeadline only names an energy change past the threshold", () => {
+  const h = seasonHeadline({ vibe: { energy: 0.65, rest_energy: 0.70 } }, "Winter");
+  assert.equal(h.title, "Winter runs calmer");
+  assert.equal(h.detail, "Average energy is 65 out of 100, against 70 the rest of the year.");
+  assert.equal(seasonHeadline({ vibe: { energy: 0.75, rest_energy: 0.70 } }, "Summer").title, "Summer runs more intense");
+  assert.equal(seasonHeadline({ vibe: { energy: 0.69, rest_energy: 0.70 } }, "Fall").title, "Fall keeps your usual energy");
+  assert.deepEqual(seasonHeadline({ vibe: { energy: 0.69, rest_energy: null } }, "Spring"), { title: "Your spring", detail: null });
 });
-
-test("seasonHeadline names lifted moods and compares the vibe", () => {
-  const data = {
-    mood_profile: [
-      { mood: "Moody", share: 0.25, rest_share: 0.2 },   // x1.25
-      { mood: "Dark", share: 0.10, rest_share: 0.07 },   // x1.43
-      { mood: "Sad", share: 0.02, rest_share: 0.005 },   // too small a share to name
-      { mood: "Happy", share: 0.05, rest_share: 0.08 },
-    ],
-    vibe: { valence: 0.44, rest_valence: 0.49, energy: 0.695, rest_energy: 0.70 },
-  };
-  const h = seasonHeadline(data, "Winter");
-  assert.equal(h.title, "Winter runs Dark & Moody");
-  assert.equal(h.vibe, "darker than the rest of your year");
-  const flat = seasonHeadline({ mood_profile: [{ mood: "Moody", share: 0.2, rest_share: 0.2 }],
-    vibe: { valence: 0.5, rest_valence: 0.5, energy: 0.6, rest_energy: 0.6 } }, "Fall");
-  assert.equal(flat.title, "Fall keeps your usual balance");
-  assert.equal(flat.vibe, "the same energy as the rest of your year");
-  assert.equal(seasonHeadline({}, "Spring").vibe, null);
-  assert.equal(seasonHeadline({}, "Spring").title, "Not enough mood data for spring yet");
-  const only = seasonHeadline({ mood_profile: [{ mood: "Dark", share: 1, rest_share: 0 }, { mood: "Happy", share: 0, rest_share: 1 }] }, "Winter");
-  assert.equal(only.title, "Winter runs Dark", "a mood only this season has still leads");
-});
-
-test("compassRange pads close points and stays inside 0-1", () => {
-  assert.deepEqual(compassRange([0.70, 0.72], 0.1), [0.66, 0.76]);
-  assert.deepEqual(compassRange([0.02, 0.98], 0.1), [0, 1]);
-  assert.deepEqual(compassRange([null], 0.1), [0, 1]);
-});
-
 
 test("windowSpan turns each window form into calendar dates", () => {
   assert.equal(windowSpan(""), null);
@@ -671,53 +642,49 @@ test("tracksStory: the half point is on the curve, and unknown artists aren't co
 
 test("soundStory: focus against the rest, split across labels", () => {
   const tracks = [
-    { moods: ["Happy", "Sunny"], genres: ["Pop"], f: 30, all: 60 },
-    { moods: ["Dark"], genres: ["Rock"], f: 0, all: 90 },
-    { moods: [], genres: ["Pop", "Rock"], f: 12, all: 12 },
+    { genres: ["Pop"], af: { energy: 0.8 }, f: 30, all: 60 },
+    { genres: ["Rock"], af: { energy: 0.4 }, f: 0, all: 90 },
+    { genres: ["Pop", "Rock"], af: null, f: 12, all: 12 },
   ];
   const s = soundStory(tracks, (t) => t.f, (t) => t.all);
   assert.equal(s.focusPlays, 42);
   assert.equal(s.restPlays, 120);
-  const mood = Object.fromEntries(s.moods.map((r) => [r.key, r]));
-  assert.equal(mood.Happy.share, 0.5);
-  assert.equal(mood.Dark.share, 0);
-  assert.equal(mood.Happy.rest, 15 / 120);
-  assert.equal(mood.Dark.rest, 90 / 120);
   const genre = Object.fromEntries(s.genres.map((r) => [r.key, r]));
   assert.equal(genre.Pop.share, 36 / 42);
   assert.equal(genre.Rock.rest, 90 / 120);
-  assert.deepEqual(s.moodShift.up.map((r) => r.key), ["Happy", "Sunny"]);
-  assert.deepEqual(s.moodShift.down.map((r) => r.key), ["Dark"]);
-  assert.equal(s.moods[0].key, "Happy");
+  assert.deepEqual(s.genreShift.up.map((r) => r.key), ["Pop"]);
+  assert.deepEqual(s.genreShift.down.map((r) => r.key), ["Rock"]);
+  assert.ok(Math.abs(s.energy.focus - 0.8) < 1e-9);
+  assert.ok(Math.abs(s.energy.rest - 0.5) < 1e-9);
 });
 
 test("soundStory: no comparison when the rest is too small", () => {
-  const s = soundStory([{ moods: ["Sad"], genres: ["Jazz"], f: 30, all: 31 }], (t) => t.f, (t) => t.all);
-  assert.equal(s.moods[0].rest, null);
-  assert.equal(s.moods[0].lift, null);
-  assert.equal(s.moodCompared, false);
-  assert.deepEqual(s.moodShift, { up: [], down: [] });
+  const s = soundStory([{ genres: ["Jazz"], af: { energy: 0.3 }, f: 30, all: 31 }], (t) => t.f, (t) => t.all);
+  assert.equal(s.genres[0].rest, null);
+  assert.equal(s.genres[0].lift, null);
+  assert.equal(s.genreCompared, false);
+  assert.deepEqual(s.genreShift, { up: [], down: [] });
+  assert.equal(s.energy, null);
 });
 
-test("soundStory: unlabelled focus plays aren't a shift, and each dimension stands alone", () => {
+test("soundStory: unmeasured focus plays leave energy uncompared, and each dimension stands alone", () => {
   const s = soundStory([
-    { moods: [], genres: ["Pop"], f: 30, all: 30 },
-    { moods: ["Dark"], genres: ["Rock"], f: 0, all: 30 },
+    { genres: ["Pop"], af: null, f: 30, all: 30 },
+    { genres: ["Rock"], af: { energy: 0.6 }, f: 0, all: 30 },
   ], (t) => t.f, (t) => t.all);
-  assert.equal(s.moodCompared, false);
+  assert.equal(s.energy, null);
   assert.equal(s.genreCompared, true);
-  assert.deepEqual(s.moodShift, { up: [], down: [] });
   assert.deepEqual(s.genreShift.up.map((r) => r.key), ["Pop"]);
 });
 
 test("soundStory: an exact one-point move counts; out-of-step files compare nothing", () => {
   const rows = [
-    { moods: ["A"], genres: ["G"], f: 3, all: 5 },
-    { moods: ["B"], genres: ["G"], f: 97, all: 195 },
+    { genres: ["A"], f: 3, all: 5 },
+    { genres: ["B"], f: 97, all: 195 },
   ];
   const s = soundStory(rows, (t) => t.f, (t) => t.all);
-  assert.deepEqual(s.moodShift.up.map((r) => r.key), ["A"]);
-  const k = soundStory([{ moods: ["A"], genres: ["G"], f: 40, all: 30 }, { moods: ["B"], genres: ["H"], f: 0, all: 40 }], (t) => t.f, (t) => t.all);
-  assert.equal(k.moodCompared, false);
+  assert.deepEqual(s.genreShift.up.map((r) => r.key), ["A"]);
+  const k = soundStory([{ genres: ["G"], af: { energy: 0.5 }, f: 40, all: 30 }, { genres: ["H"], af: { energy: 0.5 }, f: 0, all: 40 }], (t) => t.f, (t) => t.all);
   assert.equal(k.genreCompared, false);
+  assert.equal(k.energy, null);
 });

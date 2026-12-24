@@ -255,6 +255,10 @@ missing one.
   `manual` > `audit` > `claude_batch` > `centroid` > `inherited` > unset.
   Don't re-encode it locally — `update_tracks._merge_with_existing()` consults
   it directly (#83/F-02).
+- **The dashboard shows measured energy, not mood.** No labeller matched the
+  owner's own dark/bright answers better than guessing, so `mood_tags` stay in
+  the data and API only. Don't put moods or valence-based "darker/brighter"
+  wording back on a page without a labeller that passes a blind owner test.
 - **`mood_audit.csv` at the repo root is the canonical label file** (#66) and
   Phase 6's unconditional default (`classify()`'s `audit_path` resolves to it
   when omitted). The older `inputs/existing_audit.csv` is gitignored and never

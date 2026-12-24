@@ -717,6 +717,9 @@ def _chapter_means(stats: dict, minimum: int = 5) -> dict:
     }
 
 
+# Smallest gap in mean energy (0-1) worth a word; web/data-processing.js has its twin.
+ENERGY_SHIFT = 0.03
+
 _SEASON_ORDER = ("winter", "spring", "summer", "fall")
 
 
@@ -811,18 +814,13 @@ def trajectory_chapters(by: str = "year", window: Optional[str] = None) -> dict:
             mood_rows.append({"mood": mood, "share": share, "lift": share / base_moods[mood]})
         selected = sorted((m for m in mood_rows if m["share"] >= 0.08 and m["lift"] >= 1.15),
                           key=lambda m: -m["lift"])[:3] or mood_rows[:1]
+        # Energy only: valence did not match the owner's own dark/bright labels.
         vibe = None
-        if all(means[f] is not None and base_means[f] is not None for f in means):
-            words = []
-            for field, high, low in (("valence", "brighter", "darker"),
-                                     ("energy", "more driving", "softer")):
-                delta = (stats["feature_sums"][field] / stats["feature_counts"][field]
-                         - baseline["feature_sums"][field] / baseline["feature_counts"][field])
-                if delta > 0.03:
-                    words.append(high)
-                elif delta < -0.03:
-                    words.append(low)
-            vibe = " & ".join(words) or "your usual wavelength"
+        if means["energy"] is not None and base_means["energy"] is not None:
+            delta = (stats["feature_sums"]["energy"] / stats["feature_counts"]["energy"]
+                     - baseline["feature_sums"]["energy"] / baseline["feature_counts"]["energy"])
+            vibe = ("more intense than usual" if delta > ENERGY_SHIFT
+                    else "calmer than usual" if delta < -ENERGY_SHIFT else "your usual energy")
         top_artist = None
         if stats["artists"]:
             who, plays = stats["artists"].most_common(1)[0]

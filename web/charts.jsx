@@ -1,49 +1,6 @@
 /* Presentational chart components. All styling via themes.css classNames + CSS vars. */
 const { useMemo, useState, useRef, useLayoutEffect, useEffect } = React;
 
-/* ── mood colour identity ──
-   Pinned by name, not by rank position like genres: a mood must be the same
-   colour on every surface (bar, chip, table cell), and those rank differently.
-   Fourteen moods are too many for a flat categorical palette, so they form six
-   hue families separated by lightness; lightness carries meaning within a
-   family (Heavy Bass is the dark end of warm, Dark of blue).
-   Same oklch() authoring as dashboard.jsx's genreColorMap, so ambient.js can parse them. */
-const MOOD_COLORS = {
-  // tender — rose
-  "Love":       "oklch(0.74 0.16 12)",
-  "Heartbreak": "oklch(0.55 0.15 358)",
-  // energy — warm
-  "Hype":       "oklch(0.74 0.17 55)",
-  "Fast":       "oklch(0.80 0.14 78)",
-  "Heavy Bass": "oklch(0.55 0.13 45)",
-  // bright — yellow through green
-  "Sunny":      "oklch(0.86 0.15 95)",
-  "Happy":      "oklch(0.80 0.16 122)",
-  "Uplifting":  "oklch(0.76 0.15 150)",
-  // calm — low-chroma cyan, deliberately the quietest swatch
-  "Slow":       "oklch(0.74 0.09 198)",
-  // low — blue through violet
-  "Sad":        "oklch(0.68 0.12 248)",
-  "Moody":      "oklch(0.62 0.13 278)",
-  "Dark":       "oklch(0.53 0.13 292)",
-  // movement — magenta
-  "Groove":     "oklch(0.66 0.14 318)",
-  "Dance":      "oklch(0.72 0.19 340)",
-};
-
-/* A mood the classifier or the audit file grows later still gets a stable
-   colour rather than falling back to the accent, which would make it look like
-   every other unstyled thing. Hash the name to a hue so it is at least
-   consistent across surfaces and across reloads. */
-function moodColor(name) {
-  if (!name) return "var(--accent)";
-  const known = MOOD_COLORS[name];
-  if (known) return known;
-  let h = 0;
-  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
-  return `oklch(0.70 0.12 ${h})`;
-}
-
 /* Keyboard parity for a clickable div/span (#119): focusable, Enter or Space
    activates. Pass `pressed` where the target has a selected state. A table
    cell passes role: null so it keeps its own role; a cell is not a button. */
@@ -224,7 +181,7 @@ function Seasons({ data, total, onPick, activeKey }) {
   );
 }
 
-/* ── Drill-down: top genres/moods for a time slice (overview cards) ── */
+/* ── Drill-down: top genres for a time slice (overview cards) ── */
 function _topN(obj, n) {
   return Object.entries(obj || {}).sort((a, b) => b[1] - a[1]).slice(0, n);
 }
@@ -308,7 +265,6 @@ function unlabelledPlays(plays, taggedPlays, label, playLabel = "plays") {
 function DrillPanel({ label, slice, onClose, views }) {
   const [view, setView] = useState("tags"); // "tags" | "tracks"
   const genres = _topN(slice && slice.genres, 6);
-  const moods = _topN(slice && slice.moods, 6);
   const tracks = _topN(slice && slice.tracks, 8);
   const showTracks = views && view === "tracks";
   return (
@@ -324,7 +280,7 @@ function DrillPanel({ label, slice, onClose, views }) {
       {views && (
         <div className="drill-views">
           <div className="seg" role="group">
-            <button aria-pressed={view === "tags"} onClick={() => setView("tags")}>Genres &amp; moods</button>
+            <button aria-pressed={view === "tags"} onClick={() => setView("tags")}>Genres</button>
             <button aria-pressed={view === "tracks"} onClick={() => setView("tracks")}>Tracks &amp; time</button>
           </div>
         </div>
@@ -342,17 +298,12 @@ function DrillPanel({ label, slice, onClose, views }) {
         </div>
       ) : (
         <>
-          <p className="tag-caption">Each tag on a track counts the play in full.</p>
-          <div className="drill-cols">
+          <p className="tag-caption">Each genre on a track counts the play in full.</p>
+          <div className="drill-cols one">
             <div className="drill-col">
               <div className="drill-coltitle">Top genres</div>
               <p className="tag-caption">{unlabelledPlays(slice?.total, slice?.genreTaggedPlays, "genre")}</p>
               <DrillRows items={genres} accent="var(--accent)" />
-            </div>
-            <div className="drill-col">
-              <div className="drill-coltitle">Top moods</div>
-              <p className="tag-caption">{unlabelledPlays(slice?.total, slice?.moodTaggedPlays, "mood")}</p>
-              <DrillRows items={moods} accent={moodColor} />
             </div>
           </div>
         </>
@@ -366,7 +317,7 @@ function DrillPanel({ label, slice, onClose, views }) {
    endpoint. Colors mirror the Audio Features histograms. */
 const AUDIO_FEATURES = [
   ["energy",       "Energy",       "#e040fb", "How intense and active a track feels — loud, fast, and noisy scores high; calm and mellow scores low."],
-  ["valence",      "Valence",      "#40c4ff", "The musical positivity a track conveys — cheerful and upbeat scores high; sad or moody scores low."],
+  ["valence",      "Valence",      "#40c4ff", "The audio model's guess at musical positivity. In tests it didn't match your own dark/bright labels, so read it loosely."],
   ["danceability", "Danceability", "#69f0ae", "How suited a track is for dancing, based on tempo, rhythm steadiness, and beat strength."],
   ["acousticness", "Acousticness", "#ffab40", "Confidence that a track is acoustic — organic, unplugged recordings score high; electronic ones score low."],
 ];
@@ -428,7 +379,7 @@ function AfxRows({ items, color, tail, feature, ranges }) {
     </div>
   );
 }
-function AfxExplainer({ distributions, sources, quadrants }) {
+function AfxExplainer({ distributions, sources }) {
   const [open, setOpen] = useState(() => typeof window.matchMedia === "function" && window.matchMedia("(min-width: 769px)").matches);
   return (
     <details className="afx-help" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
@@ -442,21 +393,6 @@ function AfxExplainer({ distributions, sources, quadrants }) {
           })}
         </ul>
         <p>0–1 model estimates ({sources.length ? sources.map(afxSource).join(", ") : "source unknown"}), not hand labels.</p>
-        <div className="afx-quadrant" role="group" aria-label="Energy by valence, midpoint 0.5">
-          <div className="afx-quadrant-axis">Energy × valence · midpoint 0.5</div>
-          {[
-            [0.75, 0.25, "High energy · low valence"],
-            [0.75, 0.75, "High energy · high valence"],
-            [0.25, 0.25, "Low energy · low valence"],
-            [0.25, 0.75, "Low energy · high valence"],
-          ].map(([energy, valence, label]) => (
-            <div key={label}>
-              <strong>{quadrants.get(audioMoodQuadrant(energy, valence))?.join(" · ") || "No classifier tags"}</strong>
-              <span>{label}</span>
-            </div>
-          ))}
-        </div>
-        <p>Most common mood tags in each quadrant.</p>
       </div>
     </details>
   );
@@ -466,7 +402,6 @@ function AudioFeatureExtremes({ tracks, isInWindow = () => true, n = 100 }) {
   const [key, label, color, desc] = AUDIO_FEATURES.find(([k]) => k === feat) || AUDIO_FEATURES[0];
   const distributions = useMemo(() => Object.fromEntries(AUDIO_FEATURES.map(([k]) => [k, audioFeatureDistribution(tracks, k)])), [tracks]);
   const ranges = useMemo(() => Object.fromEntries(AFX_DETAIL_FEATURES.map(([k]) => [k, audioGenreRanges(tracks, k)])), [tracks]);
-  const quadrants = useMemo(() => audioQuadrantMoods(tracks), [tracks]);
   const sources = useMemo(() => [...new Set(tracks.filter((t) => t.af).map((t) => t.af.source || "Source unavailable"))].sort(), [tracks]);
   const rated = useMemo(() => distributions[key].filter(isInWindow), [distributions, key, isInWindow]);
   // Descending groups retain the alphabetical order within exact ties.
@@ -488,7 +423,7 @@ function AudioFeatureExtremes({ tracks, isInWindow = () => true, n = 100 }) {
             <span className="card-meta">top &amp; bottom {n} · {count.toLocaleString()} rated tracks</span>
           </div>
         </div>
-        <AfxExplainer distributions={distributions} sources={sources} quadrants={quadrants} />
+        <AfxExplainer distributions={distributions} sources={sources} />
         <p style={{ margin: "0 0 16px", fontSize: 12.5, lineHeight: 1.55, color: "var(--muted-s)", maxWidth: 640 }}>{desc}</p>
         <p className="afx-reading">% = position in your library.</p>
         <div className="afx-grid">
@@ -506,54 +441,29 @@ function AudioFeatureExtremes({ tracks, isInWindow = () => true, n = 100 }) {
   );
 }
 
-/* ── Mood distribution ── */
-function MoodBars({ items, max, total, rest, activeKey, onPick }) {
-  /* Each bar splits the hand-labelled share (OWNER_MOOD_SOURCES) from the model
-     share (Claude or classifier). Model sources label at different rates and in
-     different vocabularies; unsplit, their habits read as facts about your taste.
-     total: labelled plays, for shares. rest: mood -> share (0–1) elsewhere in history, drawn as a tick. */
-  const ref = useFlipRows(items.map((m) => m.key).join("|"));
-  // One scale for fills and ticks, so a larger share elsewhere never sits left of a smaller one now.
-  const top = Math.max(max || 0, ...(rest && total ? items.map((m) => (rest[m.key] || 0) * total) : []));
+/* ── Energy rows: the average as a dot, the middle half of plays as a bar ── */
+function EnergyRows({ items, activeKey, onPick }) {
+  const ref = useFlipRows(items.map((r) => r.key).join("|"));
+  const pc = (v) => Math.round(v * 100);
+  if (!items.length) return <div className="dr-empty">Not enough measured plays</div>;
   return (
-    <div className="moods" ref={ref}>
-      {items.map((m, i) => {
-        const pct = (v) => (top ? Math.min(100, (v / top) * 100) : 0);
-        const share = total ? m.value / total : null;
-        const was = rest && rest[m.key] != null ? rest[m.key] : null;
-        const lift = share != null && was != null ? Math.round((share - was) * 100) : null;
-        const owned = m.owned != null ? m.owned : m.value;
-        const inferred = Math.max(0, m.value - owned);
-        const inferredPct = m.value > 0 ? Math.round((inferred / m.value) * 100) : 0;
+    <div className="nrg" ref={ref}>
+      {items.map((r) => {
+        const label = `${r.key}: average energy ${pc(r.mean)}, middle half ${pc(r.lo)} to ${pc(r.hi)}, ${r.measured.toLocaleString()} measured plays`;
         return (
-          <div
-            key={m.key}
-            data-flip-key={m.key}
-            className={"moodrow" + (activeKey === m.key ? " active" : "") + (rest ? " compared" : "")}
-            style={{ "--mood": moodColor(m.key), "--i": i }}
-            {...(onPick ? pressable(() => onPick(m.key), { pressed: activeKey === m.key }) : {})}
-            title={`${m.key} — ${Math.round(m.value).toLocaleString()} plays`
-              + (inferred > 0 ? ` · ${inferredPct}% model-labelled (Claude or classifier)` : " · all hand-labelled")
-              + (was != null ? ` · ${Math.round(was * 100)}% elsewhere in your history` : "")}
-          >
-            <span className="m-name">{m.key}</span>
-            <div className="m-track">
-              <div className="m-fill" style={{ width: pct(owned) + "%", background: m.color || moodColor(m.key) }}></div>
-              <div
-                className="m-fill m-fill-inferred"
-                style={{
-                  width: pct(inferred) + "%",
-                  background: m.color || moodColor(m.key),
-                  opacity: 0.38,
-                }}
-              ></div>
-              {was != null && total > 0 && <i className="m-tick" style={{ left: pct(was * total) + "%" }}></i>}
-            </div>
-            <span className="m-val num">{share != null ? Math.round(share * 100) + "%" : Math.round(m.value).toLocaleString()}</span>
-            {rest && <span className={"m-delta num" + (lift > 0 ? " up" : lift < 0 ? " down" : "")}>{lift == null ? "" : lift > 0 ? "+" + lift : lift < 0 ? "−" + -lift : "0"}</span>}
+          <div key={r.key} data-flip-key={r.key} title={label}
+               className={"nrg-row" + (onPick ? " pick" : "") + (activeKey === r.key ? " active" : "")}
+               {...(onPick ? pressable(() => onPick(r.key), { pressed: activeKey === r.key, label }) : {})}>
+            <span className="nrg-name">{r.key}</span>
+            <span className="nrg-track" aria-hidden="true">
+              <i className="nrg-mid" style={{ left: r.lo * 100 + "%", width: (r.hi - r.lo) * 100 + "%" }} />
+              <i className="nrg-dot" style={{ left: r.mean * 100 + "%" }} />
+            </span>
+            <span className="nrg-val num">{pc(r.mean)}</span>
           </div>
         );
       })}
+      <div className="nrg-row nrg-axis" aria-hidden="true"><span /><span className="nrg-ends"><span>calmer</span><span>more intense</span></span><span /></div>
     </div>
   );
 }
@@ -624,25 +534,22 @@ function GenreDonut({ items, total, colors, activeKey, onPick, size = 132, activ
   );
 }
 
-/* ── Genre & Moods story ── */
+/* ── Genre & Energy story ── */
 const _andList = (xs) => (xs.length < 2 ? xs : [...xs.slice(0, -1).flatMap((x, i) => (i ? [", ", x] : [x])), " and ", xs[xs.length - 1]]);
 const _pts = (lift) => (lift > 0 ? "+" : "−") + Math.abs(lift * 100).toFixed(1);
 
-/* Headline from the charts' own top genre and moods; the sentence and the shift chart from
+/* Headline from the donut's top genre; the sentences and the shift chart from
    soundStory(): focus is the timeframe, or the anchor year when the timeframe is all time. */
-function SoundHero({ tfLabel, topGenre, topMoods, story, focusLabel, versus, restPhrase, genreColors, onMood, onGenre }) {
-  const colorOf = (s) => (s.kind === "mood" ? moodColor(s.key) : genreColors[s.key] || "var(--accent)");
-  const tag = (s) => (
-    <b key={s.kind + s.key} className="snd-tag" style={{ "--c": colorOf(s) }}
-       {...pressable(() => (s.kind === "mood" ? onMood : onGenre)(s.key), { label: "Filter by " + s.key })}>{s.key}</b>
+function SoundHero({ tfLabel, topGenre, story, focusLabel, versus, restPhrase, genreColors, onGenre }) {
+  const colorOf = (key) => genreColors[key] || "var(--accent)";
+  const tag = ({ key }) => (
+    <b key={key} className="snd-tag" style={{ "--c": colorOf(key) }} {...pressable(() => onGenre(key), { label: "Filter by " + key })}>{key}</b>
   );
-  const tagged = (shift, kind) => (story ? shift.map((r) => ({ ...r, kind })) : []);
-  const ups = [...tagged(story ? story.genreShift.up : [], "genre"), ...tagged(story ? story.moodShift.up : [], "mood")].sort((a, b) => b.lift - a.lift).slice(0, 3);
-  const downs = [...tagged(story ? story.genreShift.down : [], "genre"), ...tagged(story ? story.moodShift.down : [], "mood")].sort((a, b) => a.lift - b.lift).slice(0, 2);
+  const compared = !!story && story.genreCompared;
+  const ups = story ? story.genreShift.up : [], downs = story ? story.genreShift.down : [];
   const rows = [...ups, ...downs].sort((a, b) => b.lift - a.lift);
-  const compared = !!story && (story.moodCompared || story.genreCompared);
-  const moods = topMoods.map((key) => ({ key, kind: "mood" }));
-  const moodPhrase = moods.length > 0 && <>most often {_andList(moods.map(tag))}</>;
+  const energy = story && story.energy;
+  const word = energy && energyWord(energy.focus - energy.rest);
   const sentence = ups.length && downs.length
     ? <>{focusLabel} leans toward {_andList(ups.map(tag))} {versus}, with less {_andList(downs.map(tag))}.</>
     : ups.length ? <>{focusLabel} leans toward {_andList(ups.map(tag))} {versus}.</>
@@ -654,10 +561,12 @@ function SoundHero({ tfLabel, topGenre, topMoods, story, focusLabel, versus, res
         <div className="tx-hero-text">
           <span className="season-kicker">Your sound · {tfLabel}</span>
           <h2 className="season-headline snd-head">
-            {topGenre ? <>{tag({ key: topGenre, kind: "genre" })}{moodPhrase && <>, {moodPhrase}</>}</>
-              : moodPhrase ? <>Most often {_andList(moods.map(tag))}</> : "Your sound"}
+            {topGenre ? <>Mostly {tag({ key: topGenre })}</> : "Your sound"}
           </h2>
           {compared && <p className="season-vibe">{sentence}</p>}
+          {energy && (
+            <p className="season-vibe">{focusLabel} averages {Math.round(energy.focus * 100)} out of 100 for energy, {word ? `${word} than` : "about the same as"} {restPhrase} ({Math.round(energy.rest * 100)}).</p>
+          )}
         </div>
         {compared && rows.length > 0 && (
           <figure className="snd-shift" aria-label={`What moved: ${focusLabel} against ${restPhrase}`}>
@@ -665,8 +574,8 @@ function SoundHero({ tfLabel, topGenre, topMoods, story, focusLabel, versus, res
             {(() => {
               const top = Math.max(...rows.map((r) => Math.abs(r.lift)));
               return rows.map((r, i) => (
-                <div key={r.kind + r.key} className={"snd-row " + (r.lift > 0 ? "up" : "down")} style={{ "--c": colorOf(r), "--w": Math.abs(r.lift) / top, "--i": i }}
-                     {...pressable(() => (r.kind === "mood" ? onMood : onGenre)(r.key), { label: `Filter by ${r.key}, ${_pts(r.lift)} points` })}>
+                <div key={r.key} className={"snd-row " + (r.lift > 0 ? "up" : "down")} style={{ "--c": colorOf(r.key), "--w": Math.abs(r.lift) / top, "--i": i }}
+                     {...pressable(() => onGenre(r.key), { label: `Filter by ${r.key}, ${_pts(r.lift)} points` })}>
                   <span className="snd-name">{r.key}</span>
                   <span className="snd-bar"><i /></span>
                   <span className="snd-val num">{_pts(r.lift)}</span>
@@ -764,4 +673,4 @@ function CoverageBars({ rows, total }) {
   );
 }
 
-Object.assign(window, { MOOD_COLORS, moodColor, pressable, HBars, TrackList, HourChart, DowChart, Seasons, MoodBars, GenreDonut, SoundHero, GenreCompare, TagCloud, CoverageBars, DrillPanel });
+Object.assign(window, { pressable, HBars, TrackList, HourChart, DowChart, Seasons, EnergyRows, GenreDonut, SoundHero, GenreCompare, TagCloud, CoverageBars, DrillPanel });

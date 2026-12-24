@@ -10,11 +10,6 @@ function topEntries(map, n) { return Object.entries(map).sort((a, b) => b[1] - a
 
 const ACCENT_OPTIONS = ["#f472b6", "#a78bfa", "#5b9dff", "#4ade80"];
 
-/* Moods a person chose. Narrower than MOOD_CURATED_MIN_RANK (config.py), which
-   ranks claude_batch as curated for merge precedence; this set is what the reader
-   is told the owner labelled, and a Claude batch is model output (#178). */
-const OWNER_MOOD_SOURCES = new Set(["audit", "manual"]);
-
 const TIMEFRAMES = [
   ["all", "All time"],
   ["year_this", "This year"],
@@ -63,8 +58,8 @@ const QUIET = {
   albums: { need: 5, name: "Albums", why: "Albums are ranked by their plays in the timeframe." },
   discover: { need: 10, raw: true, name: "Discover", why: "Suggestions are seeded from what you played in the timeframe." },
   explorer: { need: 1, name: "Tracks", why: "Tracks are listed by their plays in the timeframe." },
-  genres: { need: 25, name: "Genre & Moods", why: "Mood and genre shares from a few plays would swing on a single song." },
-  audio: { need: 25, name: "Audio Features", why: "Energy, mood and tempo averages need enough plays to settle." },
+  genres: { need: 25, name: "Genre & Energy", why: "Genre shares and energy averages from a few plays would swing on a single song." },
+  audio: { need: 25, name: "Audio Features", why: "Energy and tempo averages need enough plays to settle." },
   constellation: { need: 40, name: "Tag Constellation", why: "Tags only connect once enough tracks share them." },
 };
 
@@ -211,7 +206,7 @@ function App() {
   const [infoOpen, setInfoOpen] = useState(false);
   const [detail, setDetail] = useState(null);  // { kind, id, … } for DetailSheet (#140)
   const closeDetail = useCallback(() => setDetail(null), []);
-  const [filters, setFilters] = useState({ genre: "", mood: "", tag: "", decade: "", artist: "", firstFrom: "", firstTo: "" });
+  const [filters, setFilters] = useState({ genre: "", tag: "", decade: "", artist: "", firstFrom: "", firstTo: "" });
   const [cube, setCube] = useState(() => window.MUSIC_DATA && window.MUSIC_DATA.cube || null);
   // Overview cross-filter. Each dimension is independent, so "Tuesdays at 9am
   // in summer" is expressible; null means that dimension is unconstrained.
@@ -501,7 +496,7 @@ function App() {
   const setFilter = (kind, val) => setFilters((f) => ({ ...f, [kind]: f[kind] === val ? "" : val }));
   const setFilterValue = (kind, val) => setFilters((f) => ({ ...f, [kind]: val }));
   const removeFilter = (kind) => setFilters((f) => ({ ...f, [kind]: "" }));
-  const clearFilters = () => setFilters({ genre: "", mood: "", tag: "", decade: "", artist: "", firstFrom: "", firstTo: "" });
+  const clearFilters = () => setFilters({ genre: "", tag: "", decade: "", artist: "", firstFrom: "", firstTo: "" });
 
   /* windowed play count for the active timeframe */
   const playOf = useCallback((t) => playInWindow(t, timeframe), [timeframe]);
@@ -540,7 +535,6 @@ function App() {
     const q = search.trim().toLowerCase();
     return tracks.filter((t) => {
       if (filters.genre && !t.genres.includes(filters.genre)) return false;
-      if (filters.mood && !(t.moods || []).includes(filters.mood)) return false;
       if (filters.tag && !t.tags.includes(filters.tag) && !t.styles.includes(filters.tag)) return false;
       if (filters.artist && t.artist !== filters.artist) return false;
       if (filters.decade) { const d = t.release_year ? Math.floor(t.release_year / 10) * 10 : null; if (String(d) !== filters.decade) return false; }
@@ -580,8 +574,8 @@ function App() {
 
   /* ── aggregations (from filtered set) ── */
   const agg = useMemo(() => {
-    const artistPlays = {}, moodCount = {}, moodOwned = {}, genreCount = {}, tagCount = {};
-    let withMood = 0, cov = { tags: 0, mbid: 0, styles: 0, af: 0, apple: 0, mood: 0, spotify: 0, tagTiers: {} };
+    const artistPlays = {}, genreCount = {}, tagCount = {};
+    let cov = { tags: 0, mbid: 0, styles: 0, af: 0, apple: 0, spotify: 0, tagTiers: {} };
     let totalPlays = 0;
     /* Tag charts are play-weighted with conserved mass: one play contributes
        exactly 1.0, split across that track's tags. Counting one vote per track
@@ -592,20 +586,13 @@ function App() {
       const share = plays / keys.length;
       for (const k of keys) bucket[k] = (bucket[k] || 0) + share;
     };
-    let moodTaggedPlays = 0, genreTaggedPlays = 0, libraryPlays = 0, libraryMoodTaggedPlays = 0;
+    let genreTaggedPlays = 0;
     for (const t of filtered) {
       const p = playOf(t);
       artistPlays[t.artist] = (artistPlays[t.artist] || 0) + p;
       totalPlays += p;
-      addMass(moodCount, t.moods, p);
-      // Track the hand-labelled portion separately so the bars can show how
-      // much of each mood is a judgement versus an inference.
-      if (OWNER_MOOD_SOURCES.has(t.mood_source)) addMass(moodOwned, t.moods, p);
-      if (t.moods && t.moods.length && p > 0) moodTaggedPlays += p;
-      if (t.moods && t.moods.length) withMood++;
       addMass(genreCount, t.genres, p);
       if (t.genres.length && p > 0) genreTaggedPlays += p;
-      libraryPlays += t.play || 0;
       // Only Coverage shows tags, and it describes the library: all-time plays, not the window's.
       addMass(tagCount, [...(t.tags || []), ...(t.styles || [])], t.play || 0);
       if (t.tags.length) { cov.tags++; const tier = t.tagTier || "track"; cov.tagTiers[tier] = (cov.tagTiers[tier] || 0) + 1; }
@@ -613,11 +600,6 @@ function App() {
       if (t.styles.length) cov.styles++;
       if (t.af) cov.af++;
       if (t.apple) cov.apple++;
-      // Length-checked: an empty mood_tags array is truthy.
-      if (t.moods && t.moods.length) {
-        cov.mood++;
-        libraryMoodTaggedPlays += t.play || 0;
-      }
       if (t.spotify) cov.spotify++;
     }
     const n = filtered.length || 1;
@@ -628,7 +610,6 @@ function App() {
       return { ...a, art, sub: own.length + " trk" };
     });
     const topTracks = [...filtered].map((t) => ({ ...t, wp: playOf(t) })).filter((t) => t.wp > 0).sort((a, b) => b.wp - a.wp).slice(0, 12);
-    const moods = topEntries(moodCount, 14).map((m) => ({ ...m, owned: moodOwned[m.key] || 0 }));
     const genresAll = Object.entries(genreCount).sort((a, b) => b[1] - a[1]);
     // "Other" is also a genre family, so it joins the rollup instead of taking its own slot.
     const named = genresAll.filter(([key]) => key !== "Other");
@@ -637,9 +618,8 @@ function App() {
     if (otherG > 0) genresTop.push({ key: "Other", value: otherG });
     const genreTotal = genresTop.reduce((s, g) => s + g.value, 0);
     const tags = topEntries(tagCount, 24);
-    const completeness = Math.round(((cov.tags + cov.mbid + cov.styles + cov.af + cov.apple + cov.mood) / (n * 6)) * 100);
+    const completeness = Math.round(((cov.tags + cov.mbid + cov.styles + cov.af + cov.apple) / (n * 5)) * 100);
     const coverageRows = [
-      { label: "Mood tags", value: cov.mood },
       { label: "MusicBrainz ID", value: cov.mbid },
       { label: "Discogs styles", value: cov.styles },
       { label: "Audio features", value: cov.af },
@@ -649,22 +629,16 @@ function App() {
       { label: "Spotify ID", value: cov.spotify }
     ];
     return {
-      topArtists, topTracks, moods, genresTop, genreTotal, tags, coverageRows,
+      topArtists, topTracks, genresTop, genreTotal, tags, coverageRows,
       uniqueArtists: Object.keys(artistPlays).filter((k) => artistPlays[k] > 0).length,
-      totalPlays, withMood, completeness, genreTaggedPlays,
-      // Share of plays in this window that carry any mood. Worth showing
-      // because it is uneven across windows — the classifier leaves a mood
-      // blank when the audio features cannot predict it, so the denominator
-      // behind the mood chart moves as you change timeframe.
-      moodTaggedPlays,
-      libraryMoodCaption: unlabelledPlays(libraryPlays, libraryMoodTaggedPlays, "mood", "all-time plays"),
-      maxArtist: topArtists[0]?.value || 1, maxTrack: topTracks[0]?.wp || 1,
-      maxMood: moods[0]?.value || 1
+      totalPlays, completeness, genreTaggedPlays,
+      energy: energyStats(filtered, playOf),
+      maxArtist: topArtists[0]?.value || 1, maxTrack: topTracks[0]?.wp || 1
     };
   }, [filtered, playOf]);
 
   const genreColors = genreColorMap;
-  // Genre & Moods compares a focus period with the rest of history: the timeframe, or this year
+  // Genre & Energy compares a focus period with the rest of history: the timeframe, or this year
   // when the timeframe is all time.
   const sound = useMemo(() => {
     const focusTf = timeframe === "all" ? "year_this" : timeframe;
@@ -673,8 +647,7 @@ function App() {
   const soundLabels = timeframe === "all"
     ? { focus: String(ANCHOR.curYear), rest: `Before ${ANCHOR.curYear}`, versus: "compared with the years before", restPhrase: "the years before" }
     : { focus: _tfLabel(timeframe), rest: "Rest of history", versus: "compared with the rest of your history", restPhrase: "the rest of your history" };
-  const moodRest = useMemo(() => (timeframe === "all" || !sound.moodCompared ? null
-    : Object.fromEntries(sound.moods.map((r) => [r.key, r.rest]))), [sound, timeframe]);
+  const energy = useMemo(() => energyRows(filtered, playOf), [filtered, playOf]);
   const meta = data.meta;
   // The Listening Map's year picker, from the scrobbles already loaded, so it
   // needn't ask /api/time-of-day for the list first. Never the sample's years.
@@ -818,7 +791,7 @@ function App() {
             </NavItem>
             <NavItem id="genres" page={page} onGo={goPage}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 2v10l6.6 3.8"/></svg>
-              Genre &amp; Moods
+              Genre &amp; Energy
             </NavItem>
             <NavItem id="audio" page={page} onGo={goPage}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
@@ -860,7 +833,8 @@ function App() {
             <Kpi label="Artists" val={nf(agg.uniqueArtists)} sub={timeframe === "all" ? "distinct performers" : "played in window"} />
             <Kpi label="Avg plays" val={(agg.totalPlays / (filtered.length || 1)).toFixed(1)} sub="per track" />
             <Kpi label="Enriched" val={agg.completeness + "%"} sub="field completeness" spark={agg.completeness} />
-            <Kpi label="Mood-tagged" val={Math.round((agg.withMood / (filtered.length || 1)) * 100) + "%"} sub={<>{nf(agg.withMood)} classified</>} spark={Math.round((agg.withMood / (filtered.length || 1)) * 100)} />
+            <Kpi label="Avg energy" val={agg.energy.mean == null ? "—" : Math.round(agg.energy.mean * 100)}
+              sub={agg.energy.mean == null ? "no measured plays" : <>out of 100, from <b>{Math.round((agg.energy.measured / agg.energy.plays) * 100)}%</b> of plays</>} />
           </div>
 
           <section className="block">
@@ -955,18 +929,21 @@ function App() {
           {TagConstellation && <TagConstellation active={on("constellation")} refreshVersion={refreshVersion} win={win} />}
         </div>
 
-        {/* ── PAGE: Genre & Moods ─────────────────────────────────── */}
+        {/* ── PAGE: Genre & Energy ─────────────────────────────────── */}
         <div style={{ display: on("genres") ? "" : "none" }}>
           <SoundHero tfLabel={_tfLabel(timeframe)} topGenre={agg.genresTop.find((g) => g.key !== "Other")?.key}
-            topMoods={agg.moods.slice(0, 2).map((m) => m.key)} story={sound} focusLabel={soundLabels.focus} versus={soundLabels.versus} restPhrase={soundLabels.restPhrase}
-            genreColors={genreColors} onMood={(k) => setFilter("mood", k)} onGenre={(k) => setFilter("genre", k)} />
+            story={sound} focusLabel={soundLabels.focus} versus={soundLabels.versus} restPhrase={soundLabels.restPhrase}
+            genreColors={genreColors} onGenre={(k) => setFilter("genre", k)} />
           <section className="block">
             <div className="grid g-2">
               <div className="card">
-                <div className="card-head"><h3 className="card-title">Mood spectrum</h3><span className="card-meta">share of plays · click to filter</span></div>
-                <p className="tag-caption">Each play is shared evenly across a track's moods. {unlabelledPlays(agg.totalPlays, agg.moodTaggedPlays, "mood")}
-                  {moodRest && <> The tick marks each mood's share in the rest of your history.</>}</p>
-                <MoodBars items={agg.moods} max={agg.maxMood} total={agg.moodTaggedPlays} rest={moodRest} activeKey={filters.mood} onPick={(k) => setFilter("mood", k)} />
+                <div className="card-head"><h3 className="card-title">Energy</h3><span className="card-meta">0–100 · click a genre to filter</span></div>
+                <p className="tag-caption">How loud, fast and busy songs measure in audio analysis, not a mood. The dot is the average play; the bar covers the middle half of plays.
+                  {agg.energy.plays > 0 && ` ${Math.round((1 - agg.energy.measured / agg.energy.plays) * 100)}% of plays have no measurement.`}</p>
+                <div className="nrg-title">By genre · {_tfLabel(timeframe).toLowerCase()}</div>
+                <EnergyRows items={energy.genres} activeKey={filters.genre} onPick={(k) => setFilter("genre", k)} />
+                <div className="nrg-title">By year · {filters.genre || "all history"}</div>
+                <EnergyRows items={energy.years} />
               </div>
               <div className="card">
                 <div className="card-head"><h3 className="card-title">Genre balance</h3><span className="card-meta">share of plays · click to filter</span></div>
@@ -988,7 +965,7 @@ function App() {
               </div>
               <div className="card">
                 <div className="card-head"><h3 className="card-title">Enrichment coverage</h3><span className="card-meta">{filtered.length !== tracks.length ? "filtered" : "library"}</span></div>
-                <p className="tag-caption">Each track counts once per field. {agg.libraryMoodCaption}</p>
+                <p className="tag-caption">Each track counts once per field.</p>
                 <CoverageBars rows={agg.coverageRows} total={filtered.length} />
               </div>
             </div>
@@ -1050,13 +1027,6 @@ function App() {
               </div>
               <div className="modal-body">
                 <div className="legend-group">
-                  <div className="legend-gtitle">Mood source <span className="lg-note">how a track's mood tags were assigned</span></div>
-                  <div className="legend-item"><span className="msrc manual">manual</span><span>Hand-reviewed in the heavy-bass pass; outranks every other source.</span></div>
-                  <div className="legend-item"><span className="msrc audit">audit</span><span>Human-reviewed and corrected — highest confidence.</span></div>
-                  <div className="legend-item"><span className="msrc claude_batch">claude</span><span>Classified by the Claude batch labeller from tags, lyrics &amp; audio features.</span></div>
-                  <div className="legend-item"><span className="msrc centroid">centroid</span><span>Inferred from audio-feature similarity to labelled tracks — medium confidence.</span></div>
-                </div>
-                <div className="legend-group">
                   <div className="legend-gtitle">Data coverage <span className="lg-note">the squares keep their order on every row — colour tells you which is which</span></div>
                   {COV_SOURCES.map((c, i) => (
                     <div className="legend-item" key={c.key}>
@@ -1069,10 +1039,6 @@ function App() {
                     </div>
                   ))}
                   <div className="legend-item">
-                    <span className="covdots"><span className="covdot warn" style={{ "--cov": COV_SOURCES.find((c) => c.key === "moods").color }}></span></span>
-                    <span>A <b>hollow</b> square is a source that is present but lower-confidence — today only a centroid-inferred mood.</span>
-                  </div>
-                  <div className="legend-item">
                     <span className="covdots"><span className="covdot"></span></span>
                     <span>A <b>dim</b> square means that source is missing for the track.</span>
                   </div>
@@ -1080,14 +1046,6 @@ function App() {
                 <div className="legend-group">
                   <div className="legend-gtitle">Plays <span className="lg-note">in the timeframe you picked</span></div>
                   <div className="legend-item"><span className="td-plays legend-plays" style={{ "--pw": 0.6 }}><span className="pbar"><i /></span></span><span>The bar under each count compares it with the most played track in the list.</span></div>
-                </div>
-                <div className="legend-group">
-                  <div className="legend-gtitle">Moods <span className="lg-note">grouped into families — warm is energy, blue is low, green is bright</span></div>
-                  <div className="mood-key">
-                    {Object.keys(MOOD_COLORS).map((m) => (
-                      <span className="minimood" key={m} style={{ "--mood": MOOD_COLORS[m] }}>{m}</span>
-                    ))}
-                  </div>
                 </div>
               </div>
             </div>

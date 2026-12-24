@@ -121,7 +121,7 @@ const withQuery = (path, ...parts) => {
 // one-line explainer that sits directly under a card-head
 const cardDesc  = { margin: "0 0 16px", fontSize: 12.5, lineHeight: 1.55, color: "var(--muted-s)", maxWidth: 640 };
 
-/* ── Timeline chart: plays over time, chapter flags and a vibe ribbon ── */
+/* ── Timeline chart: plays over time, chapter flags and an energy ribbon ── */
 
 /* The hidden Trajectory view unmounts (#31), so its state lives at module scope, keyed by the
    year/month toggle. `applied`: the timeframe last turned into a chapter pick. */
@@ -151,7 +151,6 @@ function pctDelta(now, prev) {
 
 function ChapterPanel({ ch, prevLabel, onStep, index, count }) {
   const delta = pctDelta(ch.plays, ch.prev_plays);
-  const mood = chapterMoodLine(ch);
   const t = ch.top_track, a = ch.top_artist, n = ch.newcomer;
   return (
     <div className="tl-chapter">
@@ -166,12 +165,7 @@ function ChapterPanel({ ch, prevLabel, onStep, index, count }) {
             {delta && prevLabel && <span className={"tl-delta" + (ch.plays >= ch.prev_plays ? " up" : " down")}> {delta} vs {prevLabel}</span>}
           </span>
         </div>
-        {(mood || ch.vibe) && (
-          <p className="tl-mood">
-            {mood}
-            {ch.vibe && <span className="tl-vibe">{ch.vibe}</span>}
-          </p>
-        )}
+        {ch.vibe && <p className="tl-vibe-line"><span className="tl-vibe">{ch.vibe}</span></p>}
         <dl className="tl-facts">
           {a && <><dt>Top artist</dt><dd>{a.name} <span>{Math.round(a.share * 100)}% of plays</span></dd></>}
           {t && <><dt>Top song</dt><dd>{t.track} <span>{t.artist} · {t.plays} plays</span></dd></>}
@@ -253,7 +247,7 @@ function TimelineChart({ active, refreshVersion = 0, win = "", winLabel = "" }) 
     const ch = chapterForSpan(chapters, span);
     if (ch) pick(ch.id);
   }, [win, chap]);
-  const ribbonOn = (by === "month" ? (chap && chap.months) || [] : chapters).some((f) => f.valence != null);
+  const ribbonOn = (by === "month" ? (chap && chap.months) || [] : chapters).some((f) => f.energy != null);
 
   useEffect(() => {
     placeRef.current = null;
@@ -264,18 +258,17 @@ function TimelineChart({ active, refreshVersion = 0, win = "", winLabel = "" }) 
     const periods = rows.map((d) => d.period);
     const plays   = rows.map((d) => d.plays);
 
-    // Ribbon: one cell per period, coloured by that period's mean valence and energy.
+    // Ribbon: one cell per period, coloured by that period's mean energy.
     const feats = new Map(by === "month"
       ? ((chap && chap.months) || []).map((m) => [m.period, m])
       : chapters.map((ch) => [ch.id, ch]));
     const cells = periods.map((p) => feats.get(p) || null);
-    const vR = vibeRange(cells.map((f) => f && f.valence));
-    const eR = vibeRange(cells.map((f) => f && f.energy));
+    const eR = energyRange(cells.map((f) => f && f.energy));
     const ribbon = cells.map((f) => ({
       value: 1, feat: f,
-      itemStyle: { color: (f && vibeColor(f.valence, f.energy, vR, eR)) || c.line },
+      itemStyle: { color: (f && energyColor(f.energy, eR)) || c.line },
     }));
-    const hasRibbon = ribbon.some((r) => r.feat && r.feat.valence != null);
+    const hasRibbon = ribbon.some((r) => r.feat && r.feat.energy != null);
     const band = spanIndexes(periods, span);
 
     const tooltip = (params) => {
@@ -286,10 +279,7 @@ function TimelineChart({ active, refreshVersion = 0, win = "", winLabel = "" }) 
       if (i == null) return "";
       const f = ribbon[i] && ribbon[i].feat;
       let out = `<b>${escapeHtml(by === "month" ? monthLabel(periods[i]) : periods[i])}</b><br/>${plays[i].toLocaleString()} plays`;
-      if (f && (f.valence != null || f.energy != null)) {
-        const v = (x) => (x == null ? "–" : x.toFixed(2));
-        out += `<br/><span style="opacity:.75">valence ${v(f.valence)} · energy ${v(f.energy)}</span>`;
-      }
+      if (f && f.energy != null) out += `<br/><span style="opacity:.75">average energy ${Math.round(f.energy * 100)} of 100</span>`;
       return out;
     };
 
@@ -416,8 +406,8 @@ function TimelineChart({ active, refreshVersion = 0, win = "", winLabel = "" }) 
         </div>
         {rows?.length > 0 && ribbonOn && (
           <div className="tl-key" aria-hidden="true">
-            <span>darker</span><span className="tl-key-bar" /><span>brighter</span>
-            <span className="tl-key-note">ribbon: mood of the music · deeper = more energy</span>
+            <span>calmer</span><span className="tl-key-bar" /><span>more intense</span>
+            <span className="tl-key-note">ribbon: average energy, colors stretched to your own range</span>
           </div>
         )}
         {shown && rows?.length > 0 && (
@@ -1487,7 +1477,6 @@ function TagConstellation({ active, refreshVersion = 0, win = "" }) {
 
   const FIELDS = [
     ["discogs_styles", "Styles"],
-    ["mood_tags",      "Moods"],
     ["lastfm_tags",    "Genres"],
   ];
 
@@ -1495,8 +1484,7 @@ function TagConstellation({ active, refreshVersion = 0, win = "" }) {
     if (!active) return;
     setLoading(true);
     let stale = false;
-    const minCount = field === "mood_tags" ? 1 : 15;
-    fetch(`/api/tag-graph?field=${field}&min_count=${minCount}${winQ(win)}`)
+    fetch(`/api/tag-graph?field=${field}&min_count=15${winQ(win)}`)
       .then((r) => r.ok ? r.json() : Promise.reject(r.statusText))
       .then((g) => {
         if (stale) return;
@@ -1663,7 +1651,7 @@ function TagConstellation({ active, refreshVersion = 0, win = "" }) {
           {field === "lastfm_tags" && " The graph excludes artist-level tags."}
           {!loading && graph?.field === field && graph.coverage &&
             " " + unlabelledPlays(graph.coverage.plays, graph.coverage.tagged_plays,
-              field === "mood_tags" ? "mood" : field === "lastfm_tags" ? "Last.fm genre" : "style")}
+              field === "lastfm_tags" ? "Last.fm genre" : "style")}
         </p>
         <div className="echart-wrap tall" ref={elRef} style={{ display: loading || !graph?.nodes?.length ? "none" : "block" }} />
         {loading && <ChartLoading height={560} />}
@@ -1792,7 +1780,6 @@ function ForgottenFavoritesPage({ active, refreshVersion = 0, onOpen }) {
                     </span>
                   )}
                   {item.genres.slice(0, 1).map((g) => <span className="ff-tag" key={g}>{g}</span>)}
-                  {item.moods.slice(0, 1).map((m) => <span className="ff-tag ff-tag-mood" key={m} style={{ "--mood": moodColor(m) }}>{m}</span>)}
                 </div>
               </div>
               <div className="ff-spark-wrap">
@@ -2162,159 +2149,16 @@ function SeasonStat({ value, digits = 0, suffix = "", label, note }) {
 
 const seasonYearLabel = (season, y) => (season === "winter" ? `${y - 1}–${String(y).slice(2)}` : String(y));
 
-/* Mood fingerprint: every mood's share of the season against the rest of the year. The axes keep
-   one order for all four seasons (moodWheelOrder), so switching tabs morphs the shape in place. */
-function MoodRadar({ data, color, active }) {
-  const ref = useRef(null);
-  const chart = useEChart(ref);
-  useEffect(() => {
-    if (!active || !chart.current) return;
-    const profile = data.mood_profile || [];
-    if (!profile.length) { chart.current.clear(); return; }
-    const c = themeVars();
-    const by = new Map(profile.map((m) => [m.mood, m]));
-    const names = moodWheelOrder(profile.map((m) => m.mood));
-    const lifted = new Set(moodLifts(profile, 0.04).filter((m) => m.lift >= 1.08).map((m) => m.mood));
-    // Square-root radius: one dominant mood would otherwise flatten every other spoke to the centre.
-    const r = (v) => Math.sqrt(v);
-    const max = r(Math.max(...profile.map((m) => Math.max(m.share, m.rest_share)))) * 1.08;
-    chart.current.resize();
-    chart.current.setOption({
-      backgroundColor: "transparent",
-      animation: !prefersReducedMotion(), animationDurationUpdate: 800, animationEasingUpdate: "cubicInOut",
-      tooltip: {
-        trigger: "item", backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text, fontSize: 12 },
-        formatter: () => names.map((n) => {
-          const m = by.get(n);
-          const lift = m.rest_share ? m.share / m.rest_share : null;
-          return `${escapeHtml(n)} <b>${Math.round(m.share * 100)}%</b> <span style="opacity:.6">vs ${Math.round(m.rest_share * 100)}%${lift ? ` · ×${lift.toFixed(2)}` : ""}</span>`;
-        }).join("<br/>"),
-      },
-      radar: {
-        indicator: names.map((n) => ({ name: n, max })),
-        radius: "68%", center: ["50%", "53%"], splitNumber: 4,
-        axisName: {
-          color: c.muted, fontSize: 11,
-          formatter: (n) => (lifted.has(n) ? `{hi|${n}}` : n),
-          rich: { hi: { color, fontWeight: 700, fontSize: 12 } },
-        },
-        splitLine: { lineStyle: { color: c.line } },
-        splitArea: { areaStyle: { color: ["transparent"] } },
-        axisLine: { lineStyle: { color: c.line } },
-      },
-      series: [{
-        id: "moods", type: "radar", symbol: "none",
-        data: [
-          { name: "Rest of the year", value: names.map((n) => r(by.get(n).rest_share)),
-            lineStyle: { color: c.muted, width: 1.2, type: "dashed" }, areaStyle: { opacity: 0 } },
-          { name: "This season", value: names.map((n) => r(by.get(n).share)),
-            lineStyle: { color, width: 2.4 }, areaStyle: { color, opacity: 0.22 } },
-        ],
-      }],
-    });
-  }, [active, data, color, chart.current]);
-  return <div ref={ref} className="season-radar" role="img" aria-label="Share of each mood this season against the rest of the year" />;
-}
-
-const COMPASS_SEASONS = ["winter", "spring", "summer", "fall"];
-
-/* Every season on one energy × valence plane; a ring marks the open tab and glides between them. */
-function MoodCompass({ data, season, active }) {
-  const ref = useRef(null);
-  const chart = useEChart(ref);
-  useEffect(() => {
-    if (!active || !chart.current) return;
-    const comp = data.compass || {};
-    const pts = COMPASS_SEASONS.filter((k) => comp[k] && comp[k].energy != null && comp[k].valence != null);
-    if (!pts.length) { chart.current.clear(); return; }
-    const c = themeVars();
-    const css = getComputedStyle(document.documentElement);
-    const colorOf = (k) => css.getPropertyValue(`--season-${k}`).trim() || c.accent;
-    const xR = compassRange(pts.map((k) => comp[k].energy), 0.03);
-    const yR = compassRange(pts.map((k) => comp[k].valence), 0.03);
-    const here = comp[season];
-    const label = (k) => SEASON_TABS.find(([s]) => s === k)[1];
-    const axis = (name, range) => ({
-      type: "value", min: range[0], max: range[1], name, nameLocation: "middle", nameGap: name.startsWith("valence") ? 40 : 26,
-      nameTextStyle: { color: c.muted, fontSize: 10.5 },
-      axisLabel: { color: c.muted, fontSize: 9.5, formatter: (v) => v.toFixed(2) },
-      axisLine: { lineStyle: { color: c.line } }, splitLine: { lineStyle: { color: c.line, type: "dashed", opacity: 0.6 } },
-    });
-    chart.current.resize();
-    chart.current.setOption({
-      backgroundColor: "transparent",
-      animation: !prefersReducedMotion(), animationDurationUpdate: 800, animationEasingUpdate: "cubicInOut",
-      tooltip: {
-        trigger: "item", backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.text, fontSize: 12 },
-        formatter: (p) => p.data && p.data.k
-          ? `<b>${label(p.data.k)}</b><br/>energy ${comp[p.data.k].energy.toFixed(3)}<br/>valence ${comp[p.data.k].valence.toFixed(3)}<br/>${comp[p.data.k].plays.toLocaleString()} plays`
-          : "",
-      },
-      grid: { top: 26, right: 20, bottom: 42, left: 58 },
-      xAxis: axis("energy  →  more driving", xR),
-      yAxis: axis("valence  →  brighter", yR),
-      series: [
-        {
-          id: "ring", type: "scatter", silent: true, z: 1,
-          data: here && here.energy != null ? [[here.energy, here.valence]] : [],
-          symbolSize: 46, itemStyle: { color: "transparent", borderColor: colorOf(season), borderWidth: 2, opacity: 0.9 },
-        },
-        {
-          id: "seasons", type: "scatter", z: 2,
-          data: pts.map((k) => ({
-            k, value: [comp[k].energy, comp[k].valence],
-            symbolSize: k === season ? 22 : 11,
-            itemStyle: { color: colorOf(k), opacity: k === season ? 1 : 0.55,
-              shadowBlur: k === season ? 18 : 0, shadowColor: colorOf(k) },
-            // Seasons can sit a few thousandths apart, so only the open one is labelled on the plot.
-            label: { show: k === season, formatter: label(k), position: "top", distance: 12, color: c.text, fontSize: 12.5, fontWeight: 700 },
-          })),
-        },
-      ],
-    });
-  }, [active, data, season, chart.current]);
-  return (
-    <>
-      <div ref={ref} className="season-compass" role="img" aria-label="Each season's mean energy and valence" />
-      <div className="compass-key" aria-hidden="true">
-        {COMPASS_SEASONS.map((k) => (
-          <span key={k} className={"season-" + k + (k === season ? " on" : "")}><i />{SEASON_TABS.find(([s]) => s === k)[1]}</span>
-        ))}
-      </div>
-    </>
-  );
-}
-
 function SeasonHero({ data, season, name, color, active }) {
   const head = seasonHeadline(data, name);
   const vs = _pctDiff(data.plays_per_day, data.baseline_plays_per_day);
-  const moods = data.coverage?.moods;
-  const moodCoverage = moods && (
-    <p className="tag-caption">
-      {unlabelledPlays(moods.season.plays, moods.season.tagged_plays, "mood", name.toLowerCase() + " plays")}{" "}
-      {unlabelledPlays(moods.rest.plays, moods.rest.tagged_plays, "mood", "plays in the rest of the year")}
-    </p>
-  );
   return (
     <section className="block card season-hero-card">
       <div className="season-hero-text" key={season}>
         <span className="season-kicker">How {name.toLowerCase()} sounds</span>
         <h2 className="season-headline">{head.title}</h2>
-        {head.vibe && <p className="season-vibe">{head.vibe[0].toUpperCase() + head.vibe.slice(1)}.</p>}
-        {!head.known && moodCoverage}
+        {head.detail && <p className="season-vibe">{head.detail}</p>}
       </div>
-      {head.known && <div className="season-hero-charts">
-        <div>
-          <div className="season-sub">Mood fingerprint <span className="season-key"><i className="k-season" />{name} <i className="k-rest" />rest of year</span></div>
-          <p className="tag-caption">Each labelled play is shared evenly across the track's moods.</p>
-          {moodCoverage}
-          <MoodRadar data={data} color={color} active={active} />
-        </div>
-        <div>
-          <div className="season-sub">Mood compass</div>
-          <MoodCompass data={data} season={season} active={active} />
-        </div>
-      </div>}
       <div className="sstats">
         <SeasonStat value={Math.round(data.share * 100)} suffix="%" label="of your listening" note={`${data.total.toLocaleString()} plays`} />
         <SeasonStat value={data.plays_per_day} digits={1} label="plays a day" note={vs} />

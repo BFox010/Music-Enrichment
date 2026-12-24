@@ -242,27 +242,6 @@ function audioGenreRanges(tracks, feature) {
   return ranges;
 }
 
-function audioMoodQuadrant(energy, valence) {
-  if (!Number.isFinite(energy) || !Number.isFinite(valence)) return null;
-  if (energy >= 0.5) return valence >= 0.5 ? "Happy / upbeat" : "Intense / angry";
-  return valence >= 0.5 ? "Calm / content" : "Sad / low";
-}
-
-function audioQuadrantMoods(tracks) {
-  const quadrants = new Map();
-  for (const t of tracks) {
-    if (t.mood_source !== "centroid" || !Array.isArray(t.moods) || !t.moods.length) continue;
-    const quadrant = audioMoodQuadrant(t.af?.energy, t.af?.valence);
-    if (!quadrant) continue;
-    if (!quadrants.has(quadrant)) quadrants.set(quadrant, new Map());
-    const counts = quadrants.get(quadrant);
-    for (const mood of t.moods) counts.set(mood, (counts.get(mood) || 0) + 1);
-  }
-  return new Map([...quadrants].map(([quadrant, counts]) => [
-    quadrant, [...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a) || a.localeCompare(b)),
-  ]));
-}
-
 function normalizeTrack(raw, i) {
   return {
     i,
@@ -540,11 +519,10 @@ function aggregateCube(cube, timeframe, sel, tracks) {
 
   const seasonN = [0, 0, 0, 0];
   const genres = active ? Object.create(null) : null;
-  const moods = active ? Object.create(null) : null;
   const trackHits = active ? Object.create(null) : null;
   const sliceHours = active ? new Array(24).fill(0) : null;
   let total = 0;
-  let genreTaggedPlays = 0, moodTaggedPlays = 0;
+  let genreTaggedPlays = 0;
 
   for (let i = 0; i < n; i++) {
     if (bit && !(tf[i] & bit)) continue;
@@ -568,16 +546,13 @@ function aggregateCube(cube, timeframe, sel, tracks) {
     const g = t.genres;
     if (g?.length) genreTaggedPlays++;
     if (g) for (let j = 0; j < g.length; j++) genres[g[j]] = (genres[g[j]] || 0) + 1;
-    const m = t.moods;
-    if (m?.length) moodTaggedPlays++;
-    if (m) for (let j = 0; j < m.length; j++) moods[m[j]] = (moods[m[j]] || 0) + 1;
     const label = `${t.artist || "Unknown"} — ${t.track || "Untitled"}`;
     trackHits[label] = (trackHits[label] || 0) + 1;
   }
 
   for (let i = 0; i < 4; i++) bySeason[SEASONS_LIST[i]] = seasonN[i];
   const slice = active
-    ? { genres, moods, tracks: trackHits, byHour: sliceHours, total, genreTaggedPlays, moodTaggedPlays }
+    ? { genres, tracks: trackHits, byHour: sliceHours, total, genreTaggedPlays }
     : null;
   return { byHour, byDow, bySeason, total, slice };
 }
@@ -651,9 +626,9 @@ function rollSelection(ranked, selected) {
   return picks.slice(1).concat(next == null ? [] : [next]);
 }
 
-/* Low/high ends for the vibe ribbon: the 10th and 90th percentiles, so one
+/* Low/high ends for the energy ribbon: the 10th and 90th percentiles, so one
    outlier month doesn't flatten every other month into the same colour. */
-function vibeRange(values) {
+function energyRange(values) {
   const v = (values || []).filter((x) => typeof x === "number" && isFinite(x)).sort((a, b) => a - b);
   if (!v.length) return null;
   const q = (f) => v[Math.floor(f * (v.length - 1))];
@@ -661,25 +636,61 @@ function vibeRange(values) {
   return hi > lo ? [lo, hi] : [lo - 0.05, hi + 0.05];
 }
 
-/* Valence picks the hue, indigo (darker) through magenta to amber (brighter);
-   energy picks how saturated and light it is. Inputs are 0–1 audio features. */
-function vibeColor(valence, energy, vRange, eRange) {
-  if (valence == null || energy == null || !vRange || !eRange) return null;
-  const t = (x, [lo, hi]) => Math.max(0, Math.min(1, (x - lo) / (hi - lo)));
-  const v = t(valence, vRange), e = t(energy, eRange);
-  const hue = Math.round(255 + v * 145) % 360;
-  return `hsl(${hue} ${Math.round(45 + e * 40)}% ${Math.round(32 + e * 26)}%)`;
+/* Mean energy (0–1) as a colour within `range`: indigo is calmer, amber more intense. */
+function energyColor(energy, range) {
+  if (energy == null || !range) return null;
+  const e = Math.max(0, Math.min(1, (energy - range[0]) / (range[1] - range[0])));
+  return `hsl(${Math.round(255 + e * 145) % 360} ${Math.round(45 + e * 40)}% ${Math.round(32 + e * 26)}%)`;
 }
 
-/* One line for a chapter's mood guess. The API lists moods above the reader's
-   usual share (lift >= 1.15) or, failing that, just the commonest one. */
-function chapterMoodLine(ch) {
-  const moods = (ch && ch.moods) || [];
-  if (!moods.length) return null;
-  const up = moods.filter((m) => m.lift >= 1.15).map((m) => m.mood);
-  if (!up.length) return `Steady, mostly ${moods[0].mood}`;
-  const list = up.length > 1 ? `${up.slice(0, -1).join(", ")} & ${up[up.length - 1]}` : up[0];
-  return `More ${list} than usual`;
+/* Smallest gap in mean energy (0–1) worth a sentence; app/metrics.py::ENERGY_SHIFT is its twin. */
+const ENERGY_SHIFT = 0.03;
+function energyWord(delta) {
+  return delta > ENERGY_SHIFT ? "more intense" : delta < -ENERGY_SHIFT ? "calmer" : null;
+}
+
+/* Play-weighted energy of `tracks`: mean and middle half (0–1) over the plays that carry a
+   measurement, or null values when there are none. */
+function energyStats(tracks, playOf) {
+  let plays = 0, measured = 0, sum = 0;
+  const vals = [];
+  for (const t of tracks) {
+    const p = playOf(t) || 0;
+    if (p <= 0) continue;
+    plays += p;
+    const e = t.af ? t.af.energy : null;
+    if (!Number.isFinite(e)) continue;
+    measured += p;
+    sum += e * p;
+    vals.push([e, p]);
+  }
+  if (!measured) return { plays, measured, mean: null, lo: null, hi: null };
+  vals.sort((a, b) => a[0] - b[0]);
+  const at = (q) => {
+    let seen = 0;
+    for (const [e, p] of vals) { seen += p; if (seen >= q * measured) return e; }
+    return vals[vals.length - 1][0];
+  };
+  return { plays, measured, mean: sum / measured, lo: at(0.25), hi: at(0.75) };
+}
+
+/* Rows for the energy card. Genres follow the timeframe; years always cover all history.
+   A row needs `minPlays` measured plays, or one song would set its average. */
+function energyRows(tracks, playOf, minPlays = 25) {
+  const byGenre = new Map(), years = new Set();
+  for (const t of tracks) {
+    for (const g of t.genres || []) {
+      if (!byGenre.has(g)) byGenre.set(g, []);
+      byGenre.get(g).push(t);
+    }
+    for (const y of Object.keys(t.py || {})) years.add(y);
+  }
+  const enough = (r) => r.measured >= minPlays;
+  return {
+    genres: [...byGenre].map(([key, ts]) => ({ key, ...energyStats(ts, playOf) })).filter(enough)
+      .sort((a, b) => b.mean - a.mean || a.key.localeCompare(b.key)),
+    years: [...years].sort().map((key) => ({ key, ...energyStats(tracks, (t) => (t.py && t.py[key]) || 0) })).filter(enough),
+  };
 }
 
 /* Flag layout over a chart, as [{ index, stem }]. Candidates are { x, y, w, h,
@@ -703,57 +714,18 @@ function placePins(cands, stems) {
   return out;
 }
 
-/* Radar order for mood axes: bright and energetic round to dark and slow, so neighbours on the
-   wheel are related moods. Moods the classifier adds later follow alphabetically. */
-const MOOD_WHEEL = ["Happy", "Sunny", "Uplifting", "Love", "Groove", "Dance", "Hype", "Fast",
-  "Heavy Bass", "Dark", "Moody", "Sad", "Heartbreak", "Slow"];
-function moodWheelOrder(names) {
-  const known = MOOD_WHEEL.filter((m) => names.includes(m));
-  return known.concat(names.filter((m) => !MOOD_WHEEL.includes(m)).sort());
-}
-
-/* Moods a season leans into: lift = season share / rest-of-year share, for moods holding at
-   least `minShare` of the season; a mood the rest of the year never has lifts by Infinity.
-   Rows { mood, share, rest_share } as /api/seasonal sends them. */
-function moodLifts(profile, minShare) {
-  return (profile || [])
-    .filter((m) => m.share > 0 && m.share >= minShare)
-    .map((m) => ({ mood: m.mood, share: m.share, lift: m.rest_share > 0 ? m.share / m.rest_share : Infinity }))
-    .sort((a, b) => b.lift - a.lift || b.share - a.share);
-}
-
-/* The Seasonal hero's sentence pair. `title` names up to two moods lifted by 8% or more;
-   `vibe` compares mean valence and energy (0–1) with the rest of the year, null if unknown. */
+/* The Seasonal hero's lines: the season's mean energy against the rest of the year.
+   `detail` is null when either side has too few measured plays. */
 function seasonHeadline(data, name) {
-  const profile = (data && data.mood_profile) || [];
-  // Without tagged plays on both sides there is nothing to compare: say so rather than "usual balance".
-  const known = profile.some((m) => m.share > 0) && profile.some((m) => m.rest_share > 0);
-  const lifted = known ? moodLifts(profile, 0.04).filter((m) => m.lift >= 1.08).slice(0, 2) : [];
-  const title = !known ? `Not enough mood data for ${name.toLowerCase()} yet` : lifted.length
-    ? `${name} runs ${lifted.map((m) => m.mood).join(" & ")}`
-    : `${name} keeps your usual balance`;
   const v = data && data.vibe;
-  let vibe = null;
-  if (v && v.valence != null && v.rest_valence != null && v.energy != null && v.rest_energy != null) {
-    const dv = v.valence - v.rest_valence, de = v.energy - v.rest_energy, t = 0.01;
-    const words = [dv > t ? "brighter" : dv < -t ? "darker" : null, de > t ? "more driving" : de < -t ? "softer" : null]
-      .filter(Boolean);
-    vibe = words.length ? `${words.join(" and ")} than the rest of your year` : "the same energy as the rest of your year";
-  }
-  return { title, vibe, lifted, known };
+  if (!v || v.energy == null || v.rest_energy == null) return { title: `Your ${name.toLowerCase()}`, detail: null };
+  const word = energyWord(v.energy - v.rest_energy);
+  const pts = (x) => Math.round(x * 100);
+  return {
+    title: word ? `${name} runs ${word}` : `${name} keeps your usual energy`,
+    detail: `Average energy is ${pts(v.energy)} out of 100, against ${pts(v.rest_energy)} the rest of the year.`,
+  };
 }
-
-/* Axis bounds that frame every point with room to spare; values are 0–1 audio features.
-   Seasons sit close together, so a fixed 0–1 axis would stack them on one spot. */
-function compassRange(values, minSpan) {
-  const v = values.filter((x) => typeof x === "number" && isFinite(x));
-  if (!v.length) return [0, 1];
-  let lo = Math.min(...v), hi = Math.max(...v);
-  const pad = Math.max((hi - lo) * 0.35, (minSpan - (hi - lo)) / 2, 0);
-  lo = Math.max(0, lo - pad); hi = Math.min(1, hi + pad);
-  return [Math.floor(lo * 100 + 1e-9) / 100, Math.ceil(hi * 100 - 1e-9) / 100];
-}
-
 
 /* The calendar span of a /api `window` string (windowParam's output) as ISO dates
    { from, to }, or null for all time. Winter is Dec–Feb, in the year it ends, as in
@@ -935,12 +907,12 @@ function tracksStory(rows, playOf, points = 48) {
   };
 }
 
-/* Mood/genre shares (0–1 of labelled plays, split evenly across labels as on the charts) of a focus
+/* Genre shares (0–1 of labelled plays, split evenly across labels as on the charts) and mean energy of a focus
    period vs the rest (all minus focus). rest and lift stay null unless both sides hold minRest
    labelled plays and no track has more focus plays than all (track and scrobble files out of step). */
 function soundStory(tracks, focusOf, allOf, minRest = 25) {
   const mk = () => ({ f: {}, r: {}, fT: 0, rT: 0 });
-  const m = mk(), g = mk();
+  const g = mk();
   const add = (a, labels, fp, rp) => {
     if (!labels || !labels.length || (fp <= 0 && rp <= 0)) return;
     for (const l of labels) {
@@ -958,7 +930,6 @@ function soundStory(tracks, focusOf, allOf, minRest = 25) {
     const rp = Math.max(0, all - fp);
     focusPlays += fp;
     restPlays += rp;
-    add(m, t.moods, fp, rp);
     add(g, t.genres, fp, rp);
   }
   const comparable = (a) => !skewed && a.fT >= minRest && a.rT >= minRest;
@@ -977,10 +948,12 @@ function soundStory(tracks, focusOf, allOf, minRest = 25) {
       down: c.filter((x) => x.lift < 0).sort((x, y) => x.lift - y.lift).slice(0, 2),
     };
   };
-  const moods = rows(m), genres = rows(g);
+  const genres = rows(g);
+  const now = energyStats(tracks, focusOf);
+  const was = energyStats(tracks, (t) => Math.max(0, (allOf(t) || 0) - (focusOf(t) || 0)));
   return {
-    focusPlays, restPlays, moods, genres,
-    moodCompared: comparable(m), genreCompared: comparable(g),
-    moodShift: shifts(moods), genreShift: shifts(genres),
+    focusPlays, restPlays, genres,
+    genreCompared: comparable(g), genreShift: shifts(genres),
+    energy: !skewed && now.measured >= minRest && was.measured >= minRest ? { focus: now.mean, rest: was.mean } : null,
   };
 }

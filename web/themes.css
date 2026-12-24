@@ -380,34 +380,20 @@ section.block { margin-bottom: 16px; }
 .season .s-pct { font-family: var(--font-mono); font-size: 10.5px; color: var(--muted-s); }
 
 /* ============================================================
-   Mood distribution
+   Energy rows
    ============================================================ */
-.moods { display: flex; flex-direction: column; gap: 9px; }
-.moodrow { display: grid; grid-template-columns: 96px 1fr auto; align-items: center; gap: 12px; cursor: pointer; padding: 3px 4px; border-radius: var(--radius-sm); transition: background .14s; }
-.moodrow:hover { background: var(--panel-2); }
-.moodrow.active { background: color-mix(in oklab, var(--mood, var(--accent)) 16%, var(--panel)); }
-.moodrow .m-name { font-size: 12.5px; color: var(--text); font-weight: 500; white-space: nowrap; }
-/* Flex so the hand-labelled and classifier-inferred segments sit end to end
-   inside one bar rather than stacking. */
-.moodrow .m-track { height: 10px; background: var(--track-bg); border-radius: var(--bar-radius); overflow: hidden; display: flex; }
-.moodrow .m-fill { height: 100%; background-image: var(--bar-texture); transition: width .5s; }
-.moodrow .m-track > .m-fill:first-child { border-radius: var(--bar-radius) 0 0 var(--bar-radius); }
-.moodrow .m-track > .m-fill:last-child { border-radius: 0 var(--bar-radius) var(--bar-radius) 0; }
-.moodrow .m-track > .m-fill:only-child { border-radius: var(--bar-radius); }
-/* Hatched so the inferred share is distinguishable without relying on opacity
-   alone, which is easy to miss at 10px tall. */
-.moodrow .m-fill-inferred {
-  background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.55) 0 2px, transparent 2px 5px);
-}
-.moodrow .m-val { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-2); font-variant-numeric: tabular-nums; min-width: 34px; text-align: right; font-weight: 600; }
-/* Genre & Moods: bars reveal left to right, staggered; the tick is the rest-of-history share. */
-.moodrow.compared { grid-template-columns: 96px 1fr auto 34px; }
-.moodrow .m-track { position: relative; animation: m-reveal .9s cubic-bezier(.3,.7,.2,1) both; animation-delay: calc(var(--i, 0) * 40ms); }
-.moodrow .m-tick { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text); opacity: .75;
-  box-shadow: 0 0 0 1px var(--panel); transition: left .5s cubic-bezier(.3,.7,.2,1); }
-.moodrow .m-delta { font-family: var(--font-mono); font-size: 10.5px; color: var(--muted-s); text-align: right; font-weight: 600; }
-.moodrow .m-delta.up { color: var(--good); }
-.moodrow .m-delta.down { color: var(--bad); }
+.nrg { display: flex; flex-direction: column; gap: 5px; }
+.nrg-title { font-family: var(--font-mono); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted-s); margin: 16px 0 8px; }
+.nrg-row { display: grid; grid-template-columns: minmax(84px, 150px) 1fr 28px; align-items: center; gap: 12px; padding: 4px; border-radius: var(--radius-sm); }
+.nrg-row.pick { cursor: pointer; transition: background .14s; }
+.nrg-row.pick:hover { background: var(--panel-2); }
+.nrg-row.active { background: color-mix(in oklab, var(--accent) 14%, var(--panel)); }
+.nrg-name { font-size: 12.5px; color: var(--text); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nrg-track { position: relative; height: 8px; border-radius: var(--bar-radius); background: var(--track-bg); }
+.nrg-mid { position: absolute; top: 0; bottom: 0; border-radius: var(--bar-radius); background: color-mix(in oklab, var(--accent) 45%, transparent); }
+.nrg-dot { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 2px var(--panel); }
+.nrg-val { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-2); font-variant-numeric: tabular-nums; text-align: right; font-weight: 600; }
+.nrg-ends { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 10px; color: var(--muted-s); }
 @keyframes m-reveal { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 
 /* ============================================================
@@ -467,7 +453,7 @@ section.block { margin-bottom: 16px; }
 .gc-key .num { font-family: var(--font-mono); font-size: 10.5px; color: var(--muted-s); }
 .gc-seg.dim { opacity: .35; }
 @media (prefers-reduced-motion: reduce) {
-  .moodrow .m-track, .snd-row, .snd-bar i, .gc-bar { animation: none; }
+  .snd-row, .snd-bar i, .gc-bar { animation: none; }
 }
 
 .tagcloud { display: flex; flex-wrap: wrap; gap: 7px; }
@@ -589,7 +575,6 @@ section.block { margin-bottom: 16px; }
 .legend-item { display: grid; grid-template-columns: 80px 1fr; align-items: start; gap: 12px; font-size: 13px; color: var(--text-2); line-height: 1.5; }
 .legend-item b { color: var(--text); font-weight: 600; }
 .legend-item .covdots { padding-top: 3px; }
-.legend-item .msrc { justify-self: start; }
 
 /* ============================================================
    Filter bar
@@ -640,26 +625,15 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
 .td-sub { display: none; font-weight: 400; font-size: 12px; color: var(--muted-s); margin-top: 2px; cursor: pointer; }
 .td-year { font-family: var(--font-mono); color: var(--muted-s); font-variant-numeric: tabular-nums; }
 .td-plays { font-family: var(--font-mono); font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; text-align: right; }
-.cellmoods { display: flex; gap: 5px; flex-wrap: nowrap; }
-.minimood { --chip-base: var(--panel-hi); font-size: 10.5px; padding: 2px 7px; border-radius: var(--radius-pill); white-space: nowrap; border: 1px solid var(--line-soft); }
-.mood-key { display: flex; flex-wrap: wrap; gap: 5px; }
 .covdots { display: inline-flex; gap: 4px; align-items: center; }
 .covdot { width: 9px; height: 9px; border-radius: 2px; background: var(--track-bg); position: relative; }
 .covdot.on { background: var(--cov, var(--accent)); }
-/* present but lower-confidence: same hue, hollow, so it still reads as "this
-   source is here" while looking unfinished next to a solid one */
-.covdot.warn { background: var(--track-bg); box-shadow: inset 0 0 0 2px var(--cov, var(--warn)); }
 .empty { padding: 60px 20px; text-align: center; color: var(--muted-s); }
 .empty .big { font-family: var(--font-display); font-size: 20px; color: var(--text-2); margin-bottom: 6px; text-transform: var(--display-transform); }
 .tablefoot { display: flex; justify-content: space-between; align-items: center; padding: 12px 4px 0; font-family: var(--font-mono); font-size: 11.5px; color: var(--muted-s); }
 .linkbtn { background: none; border: 0; color: var(--accent); cursor: pointer; font-family: var(--font-mono); font-size: 11.5px; }
 .linkbtn:hover { text-decoration: underline; }
 
-/* mood-source legend tag inside table cells */
-.msrc { font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .04em; text-transform: uppercase; padding: 1px 5px; border-radius: 3px; }
-.msrc.audit { color: var(--good); background: color-mix(in oklab, var(--good) 14%, transparent); }
-.msrc.claude_batch { color: var(--accent); background: color-mix(in oklab, var(--accent) 14%, transparent); }
-.msrc.centroid { color: var(--warn); background: color-mix(in oklab, var(--warn) 14%, transparent); }
 
 /* Track explorer: story header, row anatomy, plays bar */
 .tx-hero { --season-c: var(--accent); padding: 28px 30px 22px; margin-bottom: 16px;
@@ -693,14 +667,7 @@ table.tracks tbody tr:hover { background: var(--panel-2); }
 .td-genre span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .td-none { color: var(--faint); font-size: 11px; }
 table.tracks td.col-artist { min-width: 120px; }
-.msrc.manual { color: var(--text-2); background: color-mix(in oklab, var(--text-2) 12%, transparent); }
 .td-data { display: inline-flex; align-items: center; gap: 8px; }
-.minimood.more { color: var(--muted-s); background: var(--panel-2); border-style: dashed; }
-.minimood.more-narrow, .msrc-narrow { display: none; }
-.cellmoods:not(.all) .minimood.m3 { display: none; }
-.cellmoods.all { flex-wrap: wrap; }
-button.minimood.more { appearance: none; font: inherit; font-size: 10.5px; cursor: pointer; }
-button.minimood.more:hover { color: var(--text); border-color: var(--faint-line); }
 .td-plays .pbar { display: block; width: 52px; height: 3px; margin: 5px 0 0 auto; border-radius: 2px; background: var(--track-bg); overflow: hidden; }
 .td-plays .pbar i { display: block; height: 100%; width: calc(var(--pw, 0) * 100%); min-width: 2px; border-radius: 2px;
   background: linear-gradient(90deg, color-mix(in oklab, var(--accent) 55%, transparent), var(--accent)); transition: width .5s cubic-bezier(.2,.7,.2,1); }
@@ -771,17 +738,14 @@ table.tracks tbody tr:hover .td-rank { color: var(--accent); }
   .slicer { gap: 10px; }
   .seg { width: 100%; flex-wrap: wrap; justify-content: stretch; }
   .seg button { flex: 1 1 auto; min-width: max-content; padding: 8px 12px; text-align: center; }
-  /* Genres, Year, Data and # go, the artist moves under the track name and the mood source
-     joins the moods, so Track, Moods and Plays fit a phone without side-scrolling. */
+  /* Genres, Year, Data and # go and the artist moves under the track name, so Track and
+     Plays fit a phone without side-scrolling. */
   table.tracks .col-wide, table.tracks .col-artist { display: none; }
   table.tracks .td-sub { display: block; }
   table.tracks tbody td { padding: 9px 8px; }
-  table.tracks .col-rank, .cellmoods:not(.all) .minimood.m2, .minimood.more-wide { display: none; }
-  .cellmoods { flex-wrap: wrap; }
-  .msrc-narrow { display: inline-block; align-self: center; }
+  table.tracks .col-rank { display: none; }
   table.tracks thead th { padding: 10px 8px; letter-spacing: .04em; }
   .card > div > .tablewrap { margin: 0 -8px; }
-  .minimood.more-narrow { display: inline-block; }
   .tt-cell { gap: 9px; }
   .tt-text > * { overflow-wrap: anywhere; }
   .tt-cell { --art-size: 30px; }
@@ -854,6 +818,7 @@ table.tracks tbody tr:hover .td-rank { color: var(--accent); }
 .drill-x:hover { color: var(--text); background: var(--panel-2); }
 .drill-x svg { width: 17px; height: 17px; }
 .drill-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+.drill-cols.one { grid-template-columns: 1fr; }
 .drill-coltitle { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted-s); font-weight: 600; margin-bottom: 12px; }
 .drill-rows { display: flex; flex-direction: column; gap: 9px; }
 .drill-rows.wide { gap: 12px; }
@@ -869,7 +834,7 @@ table.tracks tbody tr:hover .td-rank { color: var(--accent); }
 .dr-val { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-2); font-variant-numeric: tabular-nums; font-weight: 600; min-width: 30px; text-align: right; }
 .dr-empty { color: var(--faint); font-size: 12px; font-style: italic; }
 
-/* drill view toggle (Genres & moods  ·  Tracks & time) */
+/* drill view toggle (Genres  ·  Tracks & time) */
 .drill-views { margin-bottom: 16px; }
 .drill-views .seg { padding: 3px; }
 .drill-views .seg button { font-size: 12px; padding: 6px 13px; }
@@ -913,11 +878,6 @@ table.tracks tbody tr:hover .td-rank { color: var(--accent); }
 .afx-help li { margin-bottom: 8px; }
 .afx-example { color: var(--text-2); }
 .afx-help p, .afx-detail p { margin: 8px 0; }
-.afx-quadrant { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); max-width: 460px; }
-.afx-quadrant > div { padding: 8px; background: var(--panel); }
-.afx-quadrant .afx-quadrant-axis { grid-column: 1 / -1; color: var(--text-2); }
-.afx-quadrant strong, .afx-quadrant span { display: block; }
-.afx-quadrant strong { color: var(--text-2); }
 .afx-reading { font-size: 11.5px; line-height: 1.6; color: var(--muted-s); margin: 0 0 16px; }
 .afx-detail { padding: 8px 0 8px 32px; font-size: 11.5px; line-height: 1.6; color: var(--muted-s); overflow-wrap: anywhere; }
 .afx-detail-name { color: var(--text-2); }
@@ -973,13 +933,6 @@ table.tracks tbody tr:hover .td-rank { color: var(--accent); }
 .season-headline { font-family: var(--font-display); font-size: clamp(28px, 4vw, 44px); font-weight: 700; letter-spacing: -.02em; line-height: 1.08; margin: 8px 0 6px;
   background: linear-gradient(95deg, var(--text) 30%, var(--season-c)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .season-vibe { font-size: 16px; color: var(--text-2); margin: 0; }
-.season-hero-charts { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; margin-top: 20px; }
-.season-radar { width: 100%; height: 340px; }
-.season-compass { width: 100%; height: 318px; }
-.season-key { margin-left: 10px; text-transform: none; letter-spacing: .02em; font-weight: 500; }
-.season-key i { display: inline-block; width: 14px; height: 0; margin: 0 5px 3px 8px; vertical-align: middle; }
-.season-key .k-season { border-top: 3px solid var(--season-c); }
-.season-key .k-rest { border-top: 1.5px dashed var(--muted-s); }
 /* Listening Map story. Parts of the day share one hue family so the ribbon reads as one day. */
 .map-page { --season-c: var(--accent); --dp-night: #5b5bd6; --dp-morning: #f2b84b; --dp-afternoon: #f08a5d; --dp-evening: #b06ee8; }
 .map-hero { padding: 30px 30px 22px;
@@ -1039,11 +992,6 @@ button.sstat.map-busy { appearance: none; background: none; border: 0; padding: 
 }
 @media (prefers-reduced-motion: reduce) { .day-bar i, .day-plays li, .day-panel, .map-hero-text > * { animation: none; } }
 
-.compass-key { display: flex; justify-content: center; gap: 14px; margin-top: 4px; font-size: 11.5px; color: var(--muted-s); }
-.compass-key span { display: inline-flex; align-items: center; gap: 6px; transition: color .3s; }
-.compass-key i { width: 8px; height: 8px; border-radius: 50%; background: var(--season); opacity: .6; }
-.compass-key .on { color: var(--text); font-weight: 600; }
-.compass-key .on i { opacity: 1; box-shadow: 0 0 8px var(--season); }
 .sstats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-top: 14px; padding-top: 18px; border-top: 1px solid var(--line); }
 .sstat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .sstat-val { font-family: var(--font-display); font-size: 30px; font-weight: 700; color: var(--text); line-height: 1.1; }
@@ -1098,8 +1046,6 @@ button.sstat.map-busy { appearance: none; background: none; border: 0; padding: 
 .streak-n { font-family: var(--font-mono); font-size: 12px; font-weight: 600; color: var(--text-2); text-align: right; }
 
 @media (max-width: 860px) {
-  .season-hero-charts { grid-template-columns: 1fr; }
-  .season-radar, .season-compass { height: 300px; }
   .sstats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 520px) {
@@ -1246,23 +1192,6 @@ button.sstat.map-busy { appearance: none; background: none; border: 0; padding: 
   border: 1px solid var(--line-soft); border-radius: var(--radius-pill);
   padding: 2px 8px; text-transform: capitalize;
 }
-/* ── Mood tint: one recipe, every mood-chip surface ──
-   `--mood` is set per element from MOOD_COLORS (charts.jsx). Kept as a single
-   rule because the previous per-surface copies are exactly how the Forgotten
-   Favorites chips were left behind on a hard-coded green while every other
-   mood surface moved to the shared palette. The fallbacks keep a chip legible
-   if it ever renders without a --mood.
-
-   Placed after all three base rules so it wins the cascade for `.minimood`,
-   whose `border` shorthand would otherwise reset border-color. */
-.minimood,
-.season-chips .mood-chip,
-.ff-tag.ff-tag-mood {
-  background: color-mix(in oklab, var(--mood, transparent) 13%, var(--chip-base, var(--panel-2)));
-  color: color-mix(in oklab, var(--mood, var(--text-2)) 62%, var(--text));
-  border-color: color-mix(in oklab, var(--mood, var(--line-soft)) 38%, var(--line-soft));
-}
-
 .ff-rank { grid-area: rank; }
 .ff-row > .album-art { grid-area: art; }
 .ff-info { grid-area: info; }
@@ -1604,7 +1533,7 @@ button.sstat.map-busy { appearance: none; background: none; border: 0; padding: 
 .tl-chapter-plays { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted-s); }
 .tl-delta.up { color: var(--good, #4ade80); }
 .tl-delta.down { color: var(--warn, #f59e0b); }
-.tl-mood { margin: 4px 0 10px; font-size: 14px; color: var(--text); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tl-vibe-line { margin: 4px 0 10px; font-size: 14px; color: var(--text); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .tl-vibe { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .04em; padding: 3px 9px; border-radius: var(--radius-pill); border: 1px solid var(--line); color: var(--text-2); }
 .tl-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; font-size: 13px; }
 .tl-facts dt { color: var(--muted-s); font-size: 11.5px; padding-top: 1px; }

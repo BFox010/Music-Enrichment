@@ -2,7 +2,7 @@
 const { useState: useStateX, useMemo: useMemoX, useRef: useRefX, useLayoutEffect: useLayoutEffectX } = React;
 
 /* ── Active filter bar + slicers ── */
-const FB_KIND_LABEL = { genre: "genre", mood: "mood", tag: "tag", decade: "decade", artist: "artist", firstFrom: "heard ≥", firstTo: "heard ≤" };
+const FB_KIND_LABEL = { genre: "genre", tag: "tag", decade: "decade", artist: "artist", firstFrom: "heard ≥", firstTo: "heard ≤" };
 function FilterBar({ filters, onRemove, onClear, sort, onSort, onToggle, onRange, decades, years, curYear }) {
   const entries = Object.entries(filters).filter(([, v]) => v);
   const decadeList = decades || [];
@@ -94,8 +94,7 @@ function FilterBar({ filters, onRemove, onClear, sort, onSort, onToggle, onRange
 /* ── Data-coverage dots ──
    One definition, two consumers: the "Data" cell on every row and the legend
    in dashboard.jsx. Keep it single, so the legend's colours stay the row's.
-   Hue answers "which source"; fill answers "how confident". A hollow dot is a
-   source present but lower-confidence (today only a centroid mood). */
+   Hue answers "which source"; a dim dot is a source the track is missing. */
 const COV_SOURCES = [
   { key: "tags",   color: "oklch(0.70 0.17 25)",  label: "Last.fm tags",  note: "community genre/style tags.",
     state: (t) => (t.tags && t.tags.length ? "on" : "") },
@@ -107,8 +106,6 @@ const COV_SOURCES = [
     state: (t) => (t.af ? "on" : "") },
   { key: "apple",  color: "oklch(0.70 0.14 285)", label: "Apple Music",    note: "confirmed available on Apple Music.",
     state: (t) => (t.apple ? "on" : "") },
-  { key: "moods",  color: "oklch(0.72 0.17 340)", label: "Mood tags",      note: "hand-labelled or classified moods.",
-    state: (t) => (t.moods && t.moods.length ? (t.mood_source === "centroid" ? "warn" : "on") : "") },
 ];
 
 function CovDots({ track }) {
@@ -241,8 +238,6 @@ function flipRows(tbody, prev) {
 /* ── Track explorer table ── */
 function TrackTable({ rows, sort, onSort, onPickArtist, playOf, timeframe, onOpen }) {
   const [limit, setLimit] = useStateX(60);
-  const [moodsOpen, setMoodsOpen] = useStateX(() => new Set());
-  const toggleMoods = (i) => setMoodsOpen((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; });
   const shown = rows.slice(0, limit);
   const pf = playOf || ((t) => t.play);
   const maxPlay = useMemoX(() => rows.reduce((m, t) => Math.max(m, pf(t)), 0), [rows, pf]);
@@ -281,10 +276,9 @@ function TrackTable({ rows, sort, onSort, onPickArtist, playOf, timeframe, onOpe
               <th style={{ width: 34 }} className="r col-rank">#</th>
               {th("track", "Track")}
               {th("artist", "Artist", "col-artist")}
-              <th>Moods</th>
               <th className="col-wide">Genres</th>
               {th("year", "Year", "r col-wide")}
-              <th className="r col-wide" title="Mood source, then coverage: Last.fm · MusicBrainz · Discogs · Audio · Apple · Mood">Data</th>
+              <th className="r col-wide" title="Coverage: Last.fm · MusicBrainz · Discogs · Audio · Apple">Data</th>
               {th("plays", "Plays", "r")}
             </tr>
           </thead>
@@ -311,25 +305,10 @@ function TrackTable({ rows, sort, onSort, onPickArtist, playOf, timeframe, onOpe
                 <td className="td-artist col-artist" style={{ cursor: "pointer" }} onClick={() => onPickArtist(t.artist)}>
                   <span {...pressable(() => onPickArtist(t.artist), { label: "Filter by " + t.artist })} onClick={undefined}>{t.artist}</span>
                 </td>
-                <td>
-                  <div className={"cellmoods" + (moodsOpen.has(t.i) ? " all" : "")}>
-                    {/* Two chips, or one on a phone, until "+N" opens the rest; each width has its own "+N". */}
-                    {(t.moods || []).map((m, k) => <span className={"minimood" + (k === 1 ? " m2" : k > 1 ? " m3" : "")} key={m} style={{ "--mood": moodColor(m) }}>{m}</span>)}
-                    {t.moods && t.moods.length > 1 && [["more-wide", 2], ["more-narrow", 1]].map(([cls, at]) => t.moods.length > at && (
-                      <button key={cls} className={"minimood more " + cls} aria-expanded={moodsOpen.has(t.i)} onClick={() => toggleMoods(t.i)}
-                        aria-label={moodsOpen.has(t.i) ? "Show fewer moods" : "Show " + (t.moods.length - at) + " more moods: " + t.moods.slice(at).join(", ")}>
-                        {moodsOpen.has(t.i) ? "−" : "+" + (t.moods.length - at)}
-                      </button>
-                    ))}
-                    {t.mood_source && <span className={"msrc msrc-narrow " + t.mood_source}>{t.mood_source === "claude_batch" ? "claude" : t.mood_source}</span>}
-                    {(!t.moods || t.moods.length === 0) && <span className="td-none">—</span>}
-                  </div>
-                </td>
                 <td className="td-genre col-wide"><span title={(t.genres || []).join(", ")}>{(t.genres || []).slice(0, 2).join(", ")}</span></td>
                 <td className="td-year r col-wide">{t.release_year || "—"}</td>
                 <td className="r col-wide">
                   <span className="td-data">
-                    {t.mood_source && <span className={"msrc " + t.mood_source}>{t.mood_source === "claude_batch" ? "claude" : t.mood_source}</span>}
                     <CovDots track={t} />
                   </span>
                 </td>
